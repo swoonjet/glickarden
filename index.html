@@ -67,6 +67,9 @@ button svg{width:20px;height:20px;display:block;fill:currentColor}
 #pad{right:14px;bottom:14px;display:none;gap:10px;align-items:flex-end}
 #dpad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:2px;padding:4px}
 #dpad button,#acts button{padding:0;min-height:44px;border-radius:12px;font-size:15px}
+#pad,#pad *,#wake,#top{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#pad{touch-action:none}
+#dpad svg{width:20px;height:20px;display:block;margin:auto;pointer-events:none}
 #acts{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:4px}
 #acts button{padding:0 12px}
 #acts button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -85,7 +88,9 @@ body.art #top,body.art #hud,body.art #pad,body.art #tray,body.art #help{display:
 body.art #artx{display:inline-flex}
 #artx:hover{opacity:1}
 @media (pointer:coarse),(max-width:700px){#pad{display:flex}#tray{bottom:190px}.keyonly{display:none}}
-@media (max-width:560px){#mode span{display:none}#logo{height:30px}#hud{bottom:190px}}
+@media (max-width:560px){#mode span{display:none}#logo{height:30px}#hud{bottom:190px}
+  #top{flex-wrap:wrap;gap:8px}#tools{margin-left:0;flex:1 1 100%;justify-content:space-between}#tools button{width:42px;min-width:42px}
+  #toast{top:128px}#help{top:126px}}
 </style>
 </head>
 <body>
@@ -127,15 +132,15 @@ body.art #artx{display:inline-flex}
 <div class="float glass" id="tray"><div id="trayname"></div><div id="sw" aria-label="Cuttings"></div></div>
 <div class="float" id="pad">
   <div id="dpad" class="glass">
-    <span></span><button data-d="3" aria-label="Up">▲</button><span></span>
-    <button data-d="2" aria-label="Left">◀</button><span></span><button data-d="0" aria-label="Right">▶</button>
-    <span></span><button data-d="1" aria-label="Down">▼</button><span></span>
+    <span></span><button data-d="3" aria-label="Up"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5 10 7.5l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="rotate(0 10 10)"/></svg></button><span></span>
+    <button data-d="2" aria-label="Left"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5 10 7.5l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="rotate(-90 10 10)"/></svg></button><span></span><button data-d="0" aria-label="Right"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5 10 7.5l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="rotate(90 10 10)"/></svg></button>
+    <span></span><button data-d="1" aria-label="Down"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5 10 7.5l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="rotate(180 10 10)"/></svg></button><span></span>
   </div>
   <div id="acts" class="glass"><button data-a="tend">Tend</button><button data-a="cut">Cut</button><button data-a="plant">Plant</button><button data-a="grab" id="grabb" aria-pressed="false">Grab</button></div>
 </div>
 <button class="float glass" id="artx">Leave art mode</button>
 <div class="float glass" id="toast"></div>
-<div id="wake"><div class="glass"><canvas id="wlogo" aria-hidden="true"></canvas><p>Walk into patches to wake them. Each one joins the score, and what you hear depends on where you stand.</p><p>Eat, push, pull, plant. Mind the gloom.</p><p class="go">Click or press any key</p></div></div>
+<div id="wake"><div class="glass"><canvas id="wlogo" aria-hidden="true"></canvas><p>Walk into patches to wake them. Each one joins the score, and what you hear depends on where you stand.</p><p>Eat, push, pull, plant. Mind the gloom.</p><p class="go" id="go">Click or press any key</p></div></div>
 <dialog id="dlg">
   <img id="pimg" alt="Poster of the current garden">
   <div class="row"><p id="pcap"></p><button id="pclose">Close</button></div>
@@ -1855,7 +1860,7 @@ function paintLogo(cnv, hCss, time) {
   const d = Math.min(2, devicePixelRatio || 1), fs = hCss * .78, font = fs + 'px "Culvert Wide"';
   const m = cnv.getContext('2d');
   m.font = font;
-  const tw = fontReady ? m.measureText('glickarden').width : fs * 6.2, mark = hCss * 1.05, wCss = Math.ceil(mark + tw + hCss * .1);
+  const tw = fontReady ? m.measureText('GLICKARDEN').width : fs * 6.2, mark = hCss * 1.05, wCss = Math.ceil(mark + tw + hCss * .1);
   if (cnv.width !== Math.round(wCss * d) || cnv.height !== Math.round(hCss * d)) { cnv.width = Math.round(wCss * d); cnv.height = Math.round(hCss * d); cnv.style.width = wCss + 'px'; cnv.style.height = hCss + 'px'; }
   m.setTransform(d, 0, 0, d, 0, 0); m.clearRect(0, 0, wCss, hCss);
   drawHero(m, hCss * .42, hCss * .62, hCss * .62, time, {dir: 0, sway: Math.sin(time * 1.7) * .08});
@@ -1884,7 +1889,13 @@ function logoTick(now) {
   if (!logoDirty && now - logoT < 140) return;
   logoT = now; logoDirty = false;
   if (!document.body.classList.contains('art')) paintLogo($('logo'), innerWidth < 560 ? 30 : 40, now / 1000);
-  if ($('wake').style.display !== 'none') paintLogo($('wlogo'), 64, now / 1000);
+  if ($('wake').style.display !== 'none') {
+    // fit the lockup inside the card: width is about 1.15 heights for the creature plus the word
+    const w = $('wlogo'), room = w.parentElement.clientWidth - 60, c = w.getContext('2d');
+    c.font = '78px "Culvert Wide"';
+    const perH = 1.15 + (fontReady ? c.measureText('GLICKARDEN').width / 100 : 4.84);
+    paintLogo(w, Math.min(64, Math.floor(room / perH)), now / 1000);
+  }
 }
 
 // ================= update
@@ -2097,6 +2108,8 @@ cv.addEventListener('pointerdown', e => {
   tapT = [x, y];
 });
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = Math.max(.45, Math.min(2, cam.zoom * (e.deltaY > 0 ? 1 / 1.08 : 1.08))); }, {passive: false});
+$('pad').addEventListener('contextmenu', e => e.preventDefault());
+if (matchMedia('(pointer:coarse)').matches) $('go').textContent = 'Tap to begin';
 for (const b of document.querySelectorAll('#dpad button')) {
   const d = +b.dataset.d;
   b.addEventListener('pointerdown', e => { e.preventDefault(); wake(); if (!held.includes(d)) held.push(d); b.setPointerCapture(e.pointerId); });
