@@ -47,6 +47,26 @@ button svg{width:20px;height:20px;display:block;fill:currentColor}
 #hud .row{display:flex;align-items:center;gap:8px;white-space:nowrap}
 #hud .dim{opacity:.6}
 #clock{width:34px;height:14px;display:block}
+#vrow{display:none}
+body.vigil #vrow{display:flex}
+#lights{display:flex;gap:3px}
+#lights i{display:block;width:7px;height:11px;border-radius:2px 2px 4px 4px;background:#f2c75c;box-shadow:0 0 6px #f2c75c99}
+#lights i.off{background:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 45%,transparent)}
+#song{position:relative;display:block;width:86px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--ink) 18%,transparent)}
+#song b{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--ink);transition:width .4s}
+#song::after{content:"";position:absolute;left:20%;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--acc)}
+#song.warn b{background:var(--acc);animation:vpulse .5s ease-in-out infinite alternate}
+@keyframes vpulse{to{opacity:.35}}
+#vcard{position:fixed;inset:0;z-index:7;display:none;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent)}
+#vcard.on{display:grid}
+#vcard>div{padding:24px 26px;max-width:min(420px,calc(100% - 32px));text-align:center}
+#vcard h2{margin:0 0 10px;font:600 22px/1.2 "Instrument Sans",system-ui,sans-serif}
+#vb p{margin:.4em 0;opacity:.8;font-size:14px;line-height:1.45}
+#vb dl{display:grid;grid-template-columns:auto auto;gap:4px 16px;justify-content:center;margin:12px 0;font-size:14px}
+#vb dt{opacity:.6;text-align:right}#vb dd{margin:0;text-align:left;font-weight:600}
+.vbtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+#vgo{background:var(--ink);color:var(--bg);padding:0 18px}
+#vgo:hover{background:var(--ink);opacity:.88}
 #bars{display:flex;gap:2px;align-items:flex-end;height:12px}
 #bars i{display:block;width:3px;background:var(--acc);border-radius:1px;height:3px}
 #bdots{display:flex;gap:3px}
@@ -126,6 +146,7 @@ body.art #artx{display:inline-flex}
 </div>
 <div class="float glass" id="hud">
   <div class="row dim"><span id="seed">—</span><canvas id="clock" aria-hidden="true"></canvas></div>
+  <div class="row" id="vrow"><span id="lights" aria-label="Light"></span><span id="vnight"></span><span id="song"><b></b></span></div>
   <div class="row"><span id="who"></span><span id="combos" class="dim"></span></div>
   <div class="row"><span id="bars"></span><span id="singt">0 singing</span></div>
   <div class="row"><span id="bdots"></span><span id="extra" class="dim"></span></div>
@@ -141,6 +162,7 @@ body.art #artx{display:inline-flex}
 </div>
 <button class="float glass" id="artx">Leave art mode</button>
 <div class="float glass" id="toast"></div>
+<div id="vcard"><div class="glass"><h2 id="vh"></h2><div id="vb"></div><div class="vbtns"><button id="vgo"></button><button id="vback">Back to Wander</button></div></div></div>
 <div id="wake"><div class="glass"><canvas id="wlogo" aria-hidden="true"></canvas><p>Walk into patches to wake them. Each one joins the score, and what you hear depends on where you stand.</p><p>Eat, push, pull, plant. Mind the gloom.</p><p class="go" id="go">Click or press any key</p></div></div>
 <dialog id="dlg">
   <img id="pimg" alt="Poster of the current garden">
@@ -554,6 +576,7 @@ function playStep(s, t) {
     else if (!sleeping && s === 14 && bar === 3) INST.bass(t, freq(root + (A.bar % 8 === 7 ? 6 : 2), -2), g * .7, 0, 0, .3);
     if (s === 0 && bar === 0 && aw > .5) INST.sub(t, freq(root, -2), .6, 0);
   }
+  if (V.on && V.low > 0 && !V.over && s % 8 === 0) { INST.kick(t, 0, .9, 0); INST.kick(t + .16, 0, .5, 0); }
   pushV(t, () => { beat = s; });
 }
 let beat = 0;
@@ -863,10 +886,11 @@ function eat(i, amount) {
   belly = Math.min(12, belly + amount);
   burstAt(i, rgb[c], 8, 3);
   oneShot(t === T.MOON ? T.MOON : T.PETAL, (p ? p.deg : 2) + 4, .7, 0);
+  if (t === T.PETAL || t === T.MOON) relight();
   if (t === T.PETAL && p) { setCell(i, T.SPROUT, 7, p); timers.set(i, {at: performance.now() + 22000, kind: 'regrow', c}); }
   else { clearCell(i); if (p) meta(p); }
   renderBelly();
-  toast(belly >= 11 ? 'So full' : TY[t].name + ' eaten');
+  if (!(V.on && V.lit > performance.now())) toast(belly >= 11 ? 'So full' : TY[t].name + ' eaten');
 }
 function digest() {
   if (P.kind !== 0) return;
@@ -1087,7 +1111,7 @@ function meet(e, asked) {
     e.cd = now + 40000;
     voice('lumen');
     const t = pick([T.STAR, T.GEM, T.PETAL, T.MOON, T.BUBBLE]);
-    addInv(t, pick(TY[t].cols)); belly = Math.min(12, belly + 3); renderBelly();
+    addInv(t, pick(TY[t].cols)); belly = Math.min(12, belly + 3); renderBelly(); relight('Lumen relit your lantern');
     [0, 2, 4, 7, 9].forEach((k, n) => setTimeout(() => oneShot(T.STAR, k, .55, 0), n * 90));
     ripples.push({x: e.fx + .5, y: e.fy + .5, t0: now, speed: 10, max: 8});
     toast('Lumen fed you and gave you a ' + TY[t].name.toLowerCase());
@@ -1102,8 +1126,10 @@ function meet(e, asked) {
     toast('The hermit took your ' + TY[give.t].name.toLowerCase() + ' and gave you a ' + TY[t].name.toLowerCase());
   } else if (e.kind === 'evil') {
     if (now < e.sated || now < e.fear) return;
+    if (V.on && dark < .5) { e.sated = now + 4000; toast('The gloom is weak in daylight'); return; }
     e.sated = now + 9000;
     voice('gloom');
+    if (V.on && !V.over) { if (V.light <= 0) { vigilOver('caught'); return; } V.light--; renderVigil(); }
     if (!P.starOn) P.starUntil = 0;
     const n = inv.length;
     if (mode !== 3) { inv = []; sel = -1; renderInv(); }
@@ -1116,7 +1142,9 @@ function meet(e, asked) {
 }
 function entStep(e, now) {
   if (now < e.next) return;
-  const speed = e.kind === 'evil' ? (mode === 1 ? 420 : 640) : e.kind === 'good' ? 520 : 950;
+  if (V.on && (!V.go || V.over)) return;
+  const day = V.on && dark < .5;
+  const speed = e.kind === 'evil' ? (V.on ? (day ? 950 : Math.max(300, 560 - V.night * 45)) : mode === 1 ? 420 : 640) : e.kind === 'good' ? 520 : 950;
   e.next = now + speed * (.8 + Math.random() * .5);
   const pdx = wdx(P.x, e.x), pdy = wdy(P.y, e.y), dP = Math.hypot(pdx, pdy);
   let dx = (Math.random() - .5) * 8, dy = (Math.random() - .5) * 8;
@@ -1125,7 +1153,8 @@ function entStep(e, now) {
   else if (e.kind === 'evil') {
     if (starlit() && dP < 6 && now > e.fear) { e.fear = now + 5000; voice('flee', -pdx / 10); }
     if (now < e.fear) { dx = -pdx; dy = -pdy; }
-    else if (dP < 7 && now > e.sated && !P.hidden) { dx = pdx; dy = pdy; if (!e.chasing) { e.chasing = true; voice('notice', -pdx / 10); } }
+    else if (day) { dx = -pdx; dy = -pdy; }   // Vigil by day: the glooms slink off and leave you a window
+    else if (dP < (V.on ? 7 + Math.min(4, V.night) : 7) && now > e.sated && !P.hidden) { dx = pdx; dy = pdy; if (!e.chasing) { e.chasing = true; voice('notice', -pdx / 10); } }
     else {
       if (!e.goal || Math.random() < .05) { const aw = patches.filter(p => p.awake && !p.dead && p.cells.size && p.type !== T.DROP); e.goal = aw.length ? pick(aw) : null; }
       if (e.goal) { dx = wdx(e.goal.cx, e.x); dy = wdy(e.goal.cy, e.y); }
@@ -1135,13 +1164,14 @@ function entStep(e, now) {
   if (Math.random() < .2) order.reverse();
   for (const [mx, my] of order) {
     const nx = e.x + mx, ny = e.y + my, i = I(nx, ny);
-    if ((mx || my) && !TY[typ[i]]?.solid && !topT[i] && typ[i] !== T.MAW && !(e.kind === 'evil' && P.kind === 1 && I(P.x, P.y) === i)) {
+    if ((mx || my) && !TY[typ[i]]?.solid && !topT[i] && typ[i] !== T.MAW && !(e.kind === 'evil' && P.kind === 1 && I(P.x, P.y) === i) && !(e.kind === 'evil' && V.on && warded(nx, ny) && !warded(e.x, e.y))) {
       e.from = [e.x, e.y]; e.x = nx; e.y = ny; e.t0 = now;
       const p = patches[pid[i]];
       if (e.kind === 'good' && p && !p.awake && Math.random() < .35) { awaken(p.id, true); fl[i] = 1; }
       if (e.kind === 'neutral' && typ[i] === T.SPECK) clearCell(i);
-      if (e.kind === 'evil' && p && p.awake && p.type !== T.DROP && Math.random() < .3) {
-        p.awake = false; for (const j of p.cells) fl[j] = 0; updateSing();
+      if (e.kind === 'evil' && p && p.awake && p.type !== T.DROP && !day && Math.random() < (V.on ? Math.min(.6, .3 + V.night * .06) : .3)) {
+        if (V.on && p.type === T.GRAFT && !p.scar) { p.scar = true; for (const j of p.cells) wob.set(j, now + 400); voice('stubborn', -pdx / 10); break; }   // hybrids shrug off the first pass
+        p.awake = false; p.scar = false; for (const j of p.cells) fl[j] = 0; updateSing();
         if (dP < 14) { toast('The gloom hushed a ' + TY[p.type].name.toLowerCase()); voice('hush', -pdx / 10); }
         if (p === e.goal) e.goal = null;
       }
@@ -1547,7 +1577,9 @@ function draw(now) {
     cx.fillStyle = 'rgba(0,0,0,.3)'; cx.beginPath(); cx.ellipse(px + s * .08, gy + s * .38, s * .36 * fat, s * .12, 0, 0, 6.283); cx.fill();
     const ho = {fat, pale: belly <= 0, dir: P.dir, step: P.moving ? Math.sin(P.walk * 2) : 0, bob, sleep: sleeping, crown: P.crown, star: starlit(),
       sway: P.moving ? Math.sin(P.walk * 2 + 1) * .12 : Math.sin(time * 1.7) * .05};
+    if (V.on && V.light <= 0 && !V.over) cx.globalAlpha = .45 + .55 * Math.abs(Math.sin(time * 7 + Math.sin(time * 2.3) * 3));   // one touch from the end
     if (P.kind === 1) drawShove(cx, px, py, s, time, ho); else if (P.kind === 2) drawDrift(cx, px, py - s * .3 + Math.sin(time * 2.5) * s * .06, s, time, ho); else drawHero(cx, px, py, s, time, ho);
+    cx.globalAlpha = 1;
     if (P.brush) { cx.strokeStyle = Pl.c[2]; cx.lineWidth = 2; cx.setLineDash([4, 4]); cx.beginPath(); cx.arc(px, py, s * .62, time % 6.283, time % 6.283 + 6.283); cx.stroke(); cx.setLineDash([]); }
     if (latch >= 0) { const [lx, ly] = near(latch); cx.strokeStyle = ink; cx.lineWidth = 2; cx.setLineDash([2, 3]); cx.strokeRect(ox + lx * s + 2, oy + ly * s + 2, s - 4, s - 4); cx.beginPath(); cx.moveTo(px, py); cx.lineTo(ox + (lx + .5) * s, oy + (ly + .5) * s); cx.stroke(); cx.setLineDash([]); }
     if (false) { cx.strokeStyle = ink; cx.lineWidth = 2; const [fx, fy] = [P.fx - D[P.dir][0], P.fy - D[P.dir][1]]; cx.setLineDash([2, 3]); cx.beginPath(); cx.arc(ox + (fx + .5) * s, oy + (fy + .5) * s, s * .55, 0, 6.283); cx.stroke(); cx.setLineDash([]); }
@@ -1583,6 +1615,14 @@ function draw(now) {
     for (const e of ents) if (e.kind === 'good' && !e.off) { const ex = ox + (P.fx + wdx(e.fx, P.fx) + .5) * s, ey = oy + (P.fy + wdy(e.fy, P.fy) + .5) * s, gg = cx.createRadialGradient(ex, ey, 0, ex, ey, s * 3); gg.addColorStop(0, 'rgba(242,199,92,.4)'); gg.addColorStop(1, 'rgba(242,199,92,0)'); cx.fillStyle = gg; cx.fillRect(ex - s * 3, ey - s * 3, s * 6, s * 6); drawEnt(e, ox, oy, s, time); }
   }
   drawFlies(ox, oy, s, time);
+  if (V.on && dark > .3) {
+    cx.strokeStyle = 'rgba(255,236,190,' + (.22 * dark).toFixed(3) + ')'; cx.lineWidth = 1.5; cx.setLineDash([2, 5]);
+    for (const p of patches) if (p.type === T.NIGHT && p.awake && !p.dead && p.cells.size) {
+      const x = ox + (P.fx + wdx(p.cx, P.fx) + .5) * s, y = oy + (P.fy + wdy(p.cy, P.fy) + .5) * s;
+      cx.beginPath(); cx.arc(x, y, s * (WARD + 1.5), time * .2, time * .2 + 6.283); cx.stroke();
+    }
+    cx.setLineDash([]);
+  }
 }
 
 // ================= one-off events: the garden surprises you now and then
@@ -1817,9 +1857,10 @@ function pollinate(now) {
 // ================= the day: a slow clock. Dusk closes the blooms, night brings fireflies that lead to hidden nightblooms
 const DAY = 360000;   // six minutes, dawn to dawn: day .3–.7, dusk .7–.8, night .8–.2, dawn .2–.3
 const GLOWS = new Set([T.MOON, T.STAR, T.GEM, T.BUBBLE, T.NIGHT]);
-let dayT0 = performance.now() - DAY * .32, dayName = '', dark = 0, blooms = 0, hideout = null, clockT = 0;
+let dayP = .32, dayName = '', dark = 0, blooms = 0, hideout = null, clockT = 0;
 const flies = [];
-const dayPh = now => (((now - dayT0) / DAY) % 1 + 1) % 1;
+const dayPh = () => dayP;
+const dayLen = () => mode === 4 ? DAY / 2 : DAY;   // Vigil runs three-minute days
 const sstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 function darkAt(now) { if (mode === 2) return 1; const ph = dayPh(now); return ph < .5 ? 1 - sstep(.2, .3, ph) : sstep(.7, .8, ph); }
 function warmAt(now) { if (mode === 2) return 0; const ph = dayPh(now); return Math.max(0, 1 - Math.abs(ph - .25) / .07, 1 - Math.abs(ph - .75) / .07); }
@@ -1834,10 +1875,11 @@ function pickHideout() {
   return null;
 }
 function dayTick(now, dt) {
+  if (!(V.on && (!V.go || V.over))) dayP = (dayP + dt * 1000 / dayLen()) % 1;
   dark = darkAt(now);
   const ph = dayPh(now), name = ph < .2 || ph >= .8 ? 'night' : ph < .3 ? 'dawn' : ph < .7 ? 'day' : 'dusk';
   if (name !== dayName) {
-    if (dayName && mode !== 2 && !artMode) { toast(DAY_SAY[name]); voice(name === 'night' || name === 'dusk' ? 'hush' : 'glow'); }
+    if (dayName && mode !== 2 && !artMode) { toast(V.on ? vigilTurn(name) : DAY_SAY[name]); voice(name === 'night' || name === 'dusk' ? 'hush' : 'glow'); }
     dayName = name;
   }
   const out = dark > .55;
@@ -1901,6 +1943,96 @@ function drawClock(ph) {
   m.fillStyle = sun ? Pl.c[0] : Pl.ink;
   m.beginPath(); m.arc(x, y, 2.6, 0, 6.283); m.fill();
   if (!sun) { m.globalCompositeOperation = 'destination-out'; m.beginPath(); m.arc(x + 1.4, y - .9, 2.2, 0, 6.283); m.fill(); m.globalCompositeOperation = 'source-over'; }
+}
+
+// ================= Vigil: keep the garden singing through the nights. The one mode you can lose
+const WARD = 3;   // no gloom steps within this many cells of a nightbloom
+const V = {on: false, go: false, over: false, night: 0, survived: 0, light: 3, low: 0, peak: 0, frac: 0, t0: 0, lit: 0, chk: 0};
+function warded(x, y) {
+  for (let dy = -WARD; dy <= WARD; dy++) for (let dx = -WARD; dx <= WARD; dx++) { const i = I(x + dx, y + dy); if (typ[i] === T.NIGHT && patches[pid[i]]?.awake) return true; }
+  return false;
+}
+function vigilBest() { try { return +(localStorage.getItem('gg-vigil-' + seedName) || 0); } catch (e) { return 0; } }
+function startVigil() {
+  gen(seedName);
+  // the same garden always starts the same way, so a seed is a fair challenge
+  const rnd = rngFrom(seedName + '/vigil'), live = patches.filter(p => !p.dead && p.cells.size);
+  for (const p of live) p.awake = rnd() < .4 && p.type !== T.KNOT;
+  ents = ents.filter(e => !e.extra);
+  Object.assign(V, {on: true, go: false, over: false, night: 0, survived: 0, light: 3, low: 0, peak: 0, lit: 0});
+  dayP = .27; dayName = ''; hideout = null; flies.length = 0;
+  document.body.classList.add('vigil');
+  updateSing(); renderVigil();
+  const best = vigilBest();
+  vCard('Vigil', '<p>Keep the garden singing through the nights.</p><p>A new gloom comes every dusk, and they hunt by dark. By day they slink off, so that is when you rebuild.</p><p>You have three lights. A gloom’s touch puts one out, and blooms, moons and Lumen relight them. Caught in the dark with none left, or the song below the red line for ten seconds, and the vigil is over.</p><p>Nightblooms keep the glooms away. Hybrids take two passes to hush.</p>' + (best ? '<p><b>Your best here: ' + best + (best === 1 ? ' night' : ' nights') + '</b></p>' : ''), 'Begin');
+}
+function endVigil() {
+  ents = ents.filter(e => !e.extra);
+  V.on = false; V.over = false;
+  document.body.classList.remove('vigil'); $('vcard').classList.remove('on');
+}
+function vCard(h, body, go) { $('vh').textContent = h; $('vb').innerHTML = body; $('vgo').textContent = go; $('vcard').classList.add('on'); }
+$('vgo').addEventListener('click', () => {
+  $('vcard').classList.remove('on'); wake();
+  if (V.over) { setMode(4, true); return; }
+  V.go = true; V.t0 = performance.now(); toast('Dawn. The vigil begins');
+});
+$('vback').addEventListener('click', () => { $('vcard').classList.remove('on'); wake(); setMode(0); });
+function vigilTurn(name) {
+  if (name === 'dusk') {
+    V.night++;
+    if (V.night > 1) {
+      // a new gloom comes in from the far side of the garden
+      let x = 0, y = 0;
+      for (let n = 0; n < 80; n++) { x = P.x + (Math.random() < .5 ? -1 : 1) * (14 + Math.random() * 14 | 0); y = P.y + (Math.random() - .5) * 30 | 0; if (!TY[typ[I(x, y)]]?.solid) break; }
+      ents.push({kind: 'evil', name: 'Gloom', x, y, fx: x, fy: y, from: [x, y], t0: 0, next: 0, ph: Math.random() * 6, cd: 0, fear: 0, sated: 0, extra: true});
+    }
+    const g = ents.filter(e => e.kind === 'evil').length;
+    return 'Dusk. Night ' + V.night + (g > 1 ? ': ' + g + ' glooms are hunting' : ': the gloom is hunting');
+  }
+  if (name === 'dawn' && V.night) { V.survived = V.night; renderVigil(); return 'Dawn. You kept it singing through night ' + V.night; }
+  if (name === 'night') return 'Night. Fireflies lead to nightblooms, and nightblooms keep the glooms away';
+  return 'Day. The glooms are weak. Rebuild';
+}
+function relight(msg) {
+  if (!V.on || V.over || V.light >= 3) return;
+  V.light++; V.lit = performance.now() + 1500; renderVigil(); voice('glow');
+  toast(msg || 'Your lantern brightens');
+}
+function renderVigil() {
+  const L = $('lights');
+  if (L.children.length !== 3) { L.textContent = ''; for (let k = 0; k < 3; k++) L.append(document.createElement('i')); }
+  [...L.children].forEach((d, k) => d.className = k < V.light ? '' : 'off');
+  L.setAttribute('aria-label', V.light + ' of 3 lights');
+  $('vnight').textContent = (dayName === 'dusk' || dayName === 'night') && V.night ? 'Night ' + V.night : 'Day ' + (V.survived + 1);
+  $('song').querySelector('b').style.width = Math.round(V.frac * 100) + '%';
+  $('song').classList.toggle('warn', V.frac < .26);
+}
+function vigilTick(now, dt) {
+  if (!V.on || !V.go || V.over) return;
+  if (now > V.chk) {
+    V.chk = now + 250;
+    const live = patches.filter(p => !p.dead && p.cells.size);
+    V.frac = live.length ? live.filter(p => p.awake).length / live.length : 0;
+    V.peak = Math.max(V.peak, V.frac);
+    renderVigil();
+  }
+  if (V.frac < .2) {
+    if (!V.low) toast('The song is failing. Wake something');
+    V.low += dt;
+    if (V.low > 10) vigilOver('silent');
+  } else V.low = 0;
+}
+function vigilOver(why) {
+  V.over = true; V.low = 0;
+  const best = vigilBest(), nights = V.survived, mins = Math.round((performance.now() - V.t0) / 60000);
+  if (nights > best) try { localStorage.setItem('gg-vigil-' + seedName, String(nights)); } catch (e) {}
+  voice('gloom'); for (const p of patches) if (p.awake) for (const j of p.cells) fl[j] = 0;
+  const row = (a, b) => '<dt>' + a + '</dt><dd>' + b + '</dd>';
+  vCard(why === 'caught' ? 'The gloom caught you in the dark' : 'The garden fell silent',
+    '<dl>' + row('Nights survived', nights) + row('Peak singing', Math.round(V.peak * 100) + '%') + row('Hybrids', hybrids.size) + row('Nightblooms', blooms) + row('Time', mins < 1 ? 'under a minute' : mins + (mins === 1 ? ' minute' : ' minutes')) + '</dl>' +
+    '<p>' + (nights > best ? (best ? 'A new best for this garden. The old one was ' + best + '.' : 'Your first record for this garden.') : 'Your best here is ' + best + (best === 1 ? ' night.' : ' nights.')) + '</p><p style="opacity:.6">Garden: ' + seedName + '</p>',
+    'Try this garden again');
 }
 
 // ================= holiday mode: snow, toques, bells, a sleigh, and Krampus after the wee patches
@@ -2091,7 +2223,7 @@ function logoTick(now) {
 
 // ================= update
 let artMode = false, last = performance.now(), held = [], tapT = null, autoT = 0, erodeT = 0, lifeT = 0, mode = 0;
-const MODES = ['Wander', 'Quest', 'Night', 'Paint'];
+const MODES = ['Wander', 'Quest', 'Night', 'Paint', 'Vigil'];
 function update(now, dt) {
   if (A.ctx) while (vq.length && vq[0].t <= A.ctx.currentTime) vq.shift().fn();
   for (let i = 0; i < N; i++) if (fl[i] > .002) fl[i] *= Math.exp(-dt * 3.2); else fl[i] = 0;
@@ -2191,6 +2323,7 @@ function update(now, dt) {
   eventTick(now, dt);
   dayTick(now, dt);
   pollinate(now);
+  vigilTick(now, dt);
   krampusTick(now);
   if (artMode) autopilot(now);
   bars(now);
@@ -2243,14 +2376,15 @@ function setMode(n, quiet) {
   const prev = mode;
   mode = n;
   $('mode').querySelector('span').textContent = MODES[mode]; syncTools();
-  const g = ents.find(e => e.kind === 'evil'); if (g) g.off = mode === 3;
+  for (const g of ents) if (g.kind === 'evil') g.off = mode === 3;
   if (mode === 3) { paintInv(); P.brush = true; brushPatch = null; }
   else if (prev === 3) { inv = []; sel = -1; P.brush = false; }
   A.bpm = mode === 2 ? 60 : holiday ? 84 : 72;
   if (dly) dly.delayTime.setTargetAtTime(60 / A.bpm * .75, A.ctx.currentTime, .2);
   questDone = false;
+  if (mode === 4) startVigil(); else if (prev === 4) endVigil();
   renderInv(); updateSing();
-  if (!quiet) toast(['Wander: no goal, just the garden', 'Quest: wake every patch before the gloom hushes them', 'Night: only what sings is lit', 'Paint: every fill is yours, the brush is on'][mode]);
+  if (!quiet && mode !== 4) toast(['Wander: no goal, just the garden', 'Quest: wake every patch before the gloom hushes them', 'Night: only what sings is lit', 'Paint: every fill is yours, the brush is on', ''][mode]);
 }
 
 // ================= input
@@ -2268,6 +2402,7 @@ addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('dialog')) return;
   if (e.key === 'Shift') { if (!e.repeat && $('wake').style.display === 'none') toggleLatch(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if ($('vcard').classList.contains('on')) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('vgo').click(); } return; }
   wake();
   const k = e.key;
   kbuf.push(k.length === 1 ? k.toLowerCase() : k); kbuf = kbuf.slice(-10);
@@ -2377,7 +2512,7 @@ function restore(d) {
       ...(a[5] ? {pa: a[5], pb: a[6], c2: a[7], key: a[5] + '-' + a[6]} : {})}));
     gA.fill(0); gB.fill(0); if (d.gr) { dec(d.gr[0], gA); dec(d.gr[1], gB); dec(d.gr[2], gC); }
     hybrids.clear(); (d.hy || []).forEach(k => hybrids.add(k)); blooms = d.blooms || 0; hideout = null;
-    if (typeof d.dp === 'number') dayT0 = performance.now() - d.dp * DAY;
+    if (typeof d.dp === 'number') dayP = d.dp;
     timers.clear();
     const now = performance.now();
     for (let i = 0; i < N; i++) {
@@ -2406,10 +2541,11 @@ const ICONS = {
   Wander: '<circle cx="3.5" cy="16.5" r="2"/><circle cx="7.5" cy="12.5" r="2"/><circle cx="8.5" cy="7.5" r="2"/><circle cx="12.5" cy="4" r="2"/><circle cx="17" cy="3" r="2"/>',
   Quest: '<rect x="3" y="2" width="2" height="17" rx=".5"/><path d="M5 3h12.5l-3.2 4.2 3.2 4.3H5z"/>',
   Night: '<path d="M12 1.5a8.5 8.5 0 1 0 6.9 13.4A7 7 0 0 1 12 1.5z"/>',
-  Paint: '<path d="M17.2 1.3l1.5 1.5-8.1 9.4-2.8-2.8z"/><path d="M7 10.5l2.5 2.5c0 3.4-2.6 5.7-8 5.7 1.6-1.5 1-3.2 2-5.6.7-1.7 2-2.6 3.5-2.6z"/>'
+  Paint: '<path d="M17.2 1.3l1.5 1.5-8.1 9.4-2.8-2.8z"/><path d="M7 10.5l2.5 2.5c0 3.4-2.6 5.7-8 5.7 1.6-1.5 1-3.2 2-5.6.7-1.7 2-2.6 3.5-2.6z"/>',
+  Vigil: '<path d="M7.5 1h5v1.6h-5z"/><path fill-rule="evenodd" d="M5.5 4h9l1 2.5v9L14.5 18h-9l-1-2.5v-9zm4.5 3.2c-1.6 1.8-2.4 3.2-2.4 4.5a2.4 2.4 0 0 0 4.8 0c0-1.3-.8-2.7-2.4-4.5z"/>'
 };
 const KIND_TIP = ['Eats, plants, tends and pulls bricks', 'Pushes everything. Jammed lines collapse into stacks', 'Floats over everything and wakes it'];
-const MODE_TIP = ['No goal, just the garden', 'Wake every patch before the gloom hushes them', 'Only what sings is lit', 'Every fill is yours, the brush is on'];
+const MODE_TIP = ['No goal, just the garden', 'Wake every patch before the gloom hushes them', 'Only what sings is lit', 'Every fill is yours, the brush is on', 'Keep the garden singing through the nights. You can lose'];
 const svgOf = name => '<svg viewBox="0 0 20 20" aria-hidden="true">' + ICONS[name] + '</svg>';
 function syncTools() {
   const k = KINDS[P.kind] || KINDS[0];
