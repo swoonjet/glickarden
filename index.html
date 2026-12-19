@@ -28,7 +28,17 @@ button{font:600 13px/1 "Instrument Sans",system-ui,sans-serif;color:var(--ink);b
 button:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
 button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 button svg{width:20px;height:20px;display:block;fill:currentColor}
-#tools button{width:44px;height:44px;padding:0}
+#tools button{width:44px;height:44px;padding:0;transition:background-color .15s,transform .12s}
+#tools button svg{transition:transform .18s cubic-bezier(.3,1.6,.5,1)}
+#tools button:hover{background:color-mix(in srgb,var(--ink) 16%,transparent)}
+#tools button:hover svg{transform:translateY(-1.5px) scale(1.12)}
+#tools button:active{transform:scale(.92);background:color-mix(in srgb,var(--ink) 24%,transparent)}
+#tip{position:fixed;z-index:6;pointer-events:none;width:max-content;max-width:250px;padding:9px 12px;font:13px/1.35 "Instrument Sans",system-ui,sans-serif;color:var(--ink);opacity:0;transform:translateY(-4px);transition:opacity .14s,transform .14s;box-shadow:0 6px 18px color-mix(in srgb,var(--bg) 60%,transparent)}
+#tip.on{opacity:1;transform:none}
+#tip b{display:block;font-weight:600}
+#tip span{display:block;margin-top:3px;opacity:.68}
+#tip kbd{font:600 11px/1 "Instrument Sans",system-ui,sans-serif;border:1px solid color-mix(in srgb,var(--ink) 40%,transparent);border-radius:4px;padding:1px 5px;margin-left:6px}
+@media (prefers-reduced-motion:reduce){#tools button,#tools button svg,#tip{transition:none}#tools button:hover svg{transform:none}}
 #tools #mode{width:auto;padding:0 14px 0 10px}
 #snd[aria-pressed=false] svg{opacity:.45}
 #palsw{display:flex;gap:3px}
@@ -84,16 +94,17 @@ body.art #artx{display:inline-flex}
 <div class="float" id="top">
   <div id="brand" class="glass"><canvas id="logo" role="img" aria-label="Glickarden"></canvas></div>
   <div id="tools" class="glass">
-    <button id="char" aria-label="Character" title="Character (C)"><svg viewBox="0 0 20 20"><circle cx="7" cy="12" r="5"/><rect x="11" y="3" width="7" height="7" rx="1.5"/></svg></button>
-    <button id="mode" title="Mode (M)"><svg viewBox="0 0 20 20"><path d="M2 8a8 8 0 0 0 16 0h-4.5a3.5 3.5 0 0 1-7 0z"/></svg><span>Wander</span></button>
-    <button id="snd" aria-pressed="false" aria-label="Sound" title="Sound"><svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 1a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></button>
-    <button id="pal" aria-label="Palette" title="Palette"><span id="palsw"><i></i><i></i><i></i></span></button>
-    <button id="art" aria-label="Art mode" title="Art mode (P)"><svg viewBox="0 0 20 20"><path d="M9 1h2v18H9zM1 9h18v2H1zM3.6 2.2l14.2 14.2-1.4 1.4L2.2 3.6zM16.4 2.2l1.4 1.4L3.6 17.8l-1.4-1.4z"/></svg></button>
-    <button id="post" aria-label="Poster" title="Poster"><svg viewBox="0 0 20 20"><path d="M2 2h7v7H2zM11 2h7v7h-7zM2 11h7v7H2zM14.5 11a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"/></svg></button>
-    <button id="new" aria-label="New garden" title="New garden"><svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M2 2h16v16H2zm3 3v10h10V5z"/><path d="M10 6.5l3.5 3.5-3.5 3.5-3.5-3.5z"/></svg></button>
-    <button id="hlp" aria-label="Help" title="Keys (?)" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M5.5 7.5a4.5 4.5 0 1 1 7 3.7c-1.1.8-1.5 1.3-1.5 2.3v.5H9v-.7c0-1.8.7-2.8 2.1-3.8a2.5 2.5 0 1 0-3.6-2z"/><rect x="9" y="15.5" width="2" height="2"/></svg></button>
+    <button id="char" aria-label="Character"><svg viewBox="0 0 20 20"><circle cx="7" cy="12" r="5"/><rect x="11" y="3" width="7" height="7" rx="1.5"/></svg></button>
+    <button id="mode"><svg viewBox="0 0 20 20"><path d="M2 8a8 8 0 0 0 16 0h-4.5a3.5 3.5 0 0 1-7 0z"/></svg><span>Wander</span></button>
+    <button id="snd" aria-pressed="false" aria-label="Sound"><svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 1a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></button>
+    <button id="pal" aria-label="Palette"><span id="palsw"><i></i><i></i><i></i></span></button>
+    <button id="art" aria-label="Art mode"><svg viewBox="0 0 20 20"><path d="M9 1h2v18H9zM1 9h18v2H1zM3.6 2.2l14.2 14.2-1.4 1.4L2.2 3.6zM16.4 2.2l1.4 1.4L3.6 17.8l-1.4-1.4z"/></svg></button>
+    <button id="post" aria-label="Poster"><svg viewBox="0 0 20 20"><path d="M2 2h7v7H2zM11 2h7v7h-7zM2 11h7v7H2zM14.5 11a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"/></svg></button>
+    <button id="new" aria-label="New garden"><svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M2 2h16v16H2zm3 3v10h10V5z"/><path d="M10 6.5l3.5 3.5-3.5 3.5-3.5-3.5z"/></svg></button>
+    <button id="hlp" aria-label="Help" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M5.5 7.5a4.5 4.5 0 1 1 7 3.7c-1.1.8-1.5 1.3-1.5 2.3v.5H9v-.7c0-1.8.7-2.8 2.1-3.8a2.5 2.5 0 1 0-3.6-2z"/><rect x="9" y="15.5" width="2" height="2"/></svg></button>
   </div>
 </div>
+<div class="glass" id="tip" role="tooltip"></div>
 <div class="float glass" id="help">
   <div><b>Arrows, WASD</b>walk</div>
   <div><b>C</b>change character</div>
@@ -420,7 +431,7 @@ function audioOn(on) {
     A.on = false; clearInterval(A.timer);
     if (A.ctx) A.ctx.suspend().catch(() => {});
   }
-  $('snd').setAttribute('aria-pressed', A.on); $('snd').title = A.on ? 'Sound on' : 'Sound off';
+  $('snd').setAttribute('aria-pressed', A.on); tipRefresh();
 }
 function out(t, pan, g, rv = .35, dl = .12) {
   const c = A.ctx, p = c.createStereoPanner(), v = c.createGain();
@@ -763,7 +774,7 @@ function voice(kind, pan = 0) {
 }
 const KINDS = ['Sprout', 'Shove', 'Drift'];
 function setKind(k) {
-  P.kind = k; releaseLatch(); renderBelly();
+  P.kind = k; syncTools(); releaseLatch(); renderBelly();
   burst(P.x + .5, P.y + .5, PALS[pal].c[[2, 0, 4][k]], 14, 4);
   voice('swap');
   toast(['Sprout: eats, plants, tends, pulls bricks', 'Shove: pushes everything. Jammed lines collapse into stacks. Space stomps', 'Drift: floats over everything and wakes it. Space glows'][k]);
@@ -1157,8 +1168,7 @@ function setPal(n, quiet) {
   const Pl = PALS[pal], rs = document.documentElement.style;
   rs.setProperty('--bg', Pl.bg); rs.setProperty('--ink', Pl.ink); rs.setProperty('--acc', Pl.c[2]);
   [...$('palsw').children].forEach((d, k) => d.style.background = Pl.c[[0, 2, 8][k]]);
-  $('pal').title = 'Palette: ' + Pl.name;
-  if (!quiet) try { localStorage.setItem('gg-pal', String(pal)); } catch (e) {}
+    if (!quiet) try { localStorage.setItem('gg-pal', String(pal)); } catch (e) {}
   renderInv(); logoDirty = true;
   if (A.ctx) droneUpdate(A.ctx.currentTime, true);
 }
@@ -1840,6 +1850,7 @@ function unwrap(i) {
 // ================= logo: the creature, then the name set in Culvert Wide, filled with the garden
 let logoDirty = true, logoT = 0, fontReady = false;
 const LOGO_TYPES = [T.DOT, T.RING, T.HALF, T.TILE, T.PETAL, T.CROSS, T.GEM, T.STAR, T.BRICK, T.SPECK];
+let logoMulti = false;   // plain until the wordmark is clicked
 function paintLogo(cnv, hCss, time) {
   const d = Math.min(2, devicePixelRatio || 1), fs = hCss * .78, font = fs + 'px "Culvert Wide"';
   const m = cnv.getContext('2d');
@@ -1849,6 +1860,8 @@ function paintLogo(cnv, hCss, time) {
   m.setTransform(d, 0, 0, d, 0, 0); m.clearRect(0, 0, wCss, hCss);
   drawHero(m, hCss * .42, hCss * .62, hCss * .62, time, {dir: 0, sway: Math.sin(time * 1.7) * .08});
   if (!fontReady) return;
+  const by0 = hCss * .8;
+  if (!logoMulti) { m.font = font; m.textBaseline = 'alphabetic'; m.fillStyle = PALS[pal].ink; m.fillText('GLICKARDEN', mark, by0); return; }
   // glyph texture, masked by the solid letters, then the inline cut carved back in
   const off = paintLogo.off || (paintLogo.off = document.createElement('canvas'));
   off.width = cnv.width; off.height = cnv.height;
@@ -2024,7 +2037,7 @@ function paintInv() { inv = FILLS.map(t => ({t, c: TY[t].cols[0]})); sel = 1; }
 function setMode(n, quiet) {
   const prev = mode;
   mode = n;
-  $('mode').querySelector('span').textContent = MODES[mode];
+  $('mode').querySelector('span').textContent = MODES[mode]; syncTools();
   const g = ents.find(e => e.kind === 'evil'); if (g) g.off = mode === 3;
   if (mode === 3) { paintInv(); P.brush = true; brushPatch = null; }
   else if (prev === 3) { inv = []; sel = -1; P.brush = false; }
@@ -2105,7 +2118,7 @@ $('art').addEventListener('click', () => { wake(); setArt(true); });
 $('artx').addEventListener('click', () => setArt(false));
 $('new').addEventListener('click', () => { location.hash = newSeed(); });
 let dotClicks = 0, dotT = 0;
-$('logo').addEventListener('click', e => { if (e.offsetX < $('logo').clientHeight * 1.05) { wake(); setHoliday(!holiday); return; } const now = performance.now(); dotClicks = now - dotT < 600 ? dotClicks + 1 : 1; dotT = now; if (dotClicks >= 7) { dotClicks = 0; setPal(4); toast('Afterglow'); } });
+$('logo').addEventListener('click', e => { if (e.offsetX < $('logo').clientHeight * 1.05) { wake(); setHoliday(!holiday); return; } logoMulti = !logoMulti; logoDirty = true; const now = performance.now(); dotClicks = now - dotT < 600 ? dotClicks + 1 : 1; dotT = now; if (dotClicks >= 7) { dotClicks = 0; setPal(4); toast('Afterglow'); } });
 function setArt(on) {
   artMode = on; document.body.classList.toggle('art', on);
   if (on) toast('Art mode: the garden tends itself. Press P or Esc to leave');
@@ -2172,6 +2185,74 @@ function restore(d) {
 }
 function hashSeed() { const h = location.hash.slice(1); return /^[a-z0-9-]{3,40}$/.test(h) ? h : ''; }
 addEventListener('hashchange', () => { const s = hashSeed(); if (s && s !== seedName) { gen(s); setMode(mode, true); updateSing(); toast('A new garden: ' + s); } });
+
+// ================= toolbar: per-state icons and hover descriptions
+const ICONS = {
+  Sprout: '<path d="M9 19v-7.5h2V19z"/><path d="M10 12C10 7 7 4 1.5 4c0 5 3.3 8 8.5 8z"/><path d="M10 10c0-4.5 2.7-7.5 8.5-7.5 0 4.8-3.2 7.5-8.5 7.5z"/>',
+  Shove: '<rect x="11.5" y="3" width="7.5" height="14" rx="1.5"/><path d="M1 8.6h5V5.5l4.4 4.5L6 14.5v-3.1H1z"/>',
+  Drift: '<path d="M10 1.5c3.1 0 5.5 2.8 5.5 6.3 0 3.7-2.8 6.5-5.5 6.5S4.5 11.5 4.5 7.8C4.5 4.3 6.9 1.5 10 1.5z"/><path d="M8.9 14.2h2.2l-.5 1.4H9.4z"/><path d="M9.5 15.6h1.3c0 1.3-1.5 1.7-1.5 2.9H8c0-1.8 1.5-2 1.5-2.9z"/>',
+  Wander: '<circle cx="3.5" cy="16.5" r="2"/><circle cx="7.5" cy="12.5" r="2"/><circle cx="8.5" cy="7.5" r="2"/><circle cx="12.5" cy="4" r="2"/><circle cx="17" cy="3" r="2"/>',
+  Quest: '<rect x="3" y="2" width="2" height="17" rx=".5"/><path d="M5 3h12.5l-3.2 4.2 3.2 4.3H5z"/>',
+  Night: '<path d="M12 1.5a8.5 8.5 0 1 0 6.9 13.4A7 7 0 0 1 12 1.5z"/>',
+  Paint: '<path d="M17.2 1.3l1.5 1.5-8.1 9.4-2.8-2.8z"/><path d="M7 10.5l2.5 2.5c0 3.4-2.6 5.7-8 5.7 1.6-1.5 1-3.2 2-5.6.7-1.7 2-2.6 3.5-2.6z"/>'
+};
+const KIND_TIP = ['Eats, plants, tends and pulls bricks', 'Pushes everything. Jammed lines collapse into stacks', 'Floats over everything and wakes it'];
+const MODE_TIP = ['No goal, just the garden', 'Wake every patch before the gloom hushes them', 'Only what sings is lit', 'Every fill is yours, the brush is on'];
+const svgOf = name => '<svg viewBox="0 0 20 20" aria-hidden="true">' + ICONS[name] + '</svg>';
+function syncTools() {
+  const k = KINDS[P.kind] || KINDS[0];
+  $('char').innerHTML = svgOf(k); $('char').setAttribute('aria-label', 'Character: ' + k);
+  const m = $('mode'); m.querySelector('svg').outerHTML = svgOf(MODES[mode]);
+  m.setAttribute('aria-label', 'Mode: ' + MODES[mode]);
+  tipRefresh();
+}
+function tipFor(id) {
+  const kn = KINDS[P.kind] || KINDS[0], nk = KINDS[(P.kind + 1) % 3];
+  switch (id) {
+    case 'char': return [kn, KIND_TIP[P.kind] || '', 'Click for ' + nk, 'C'];
+    case 'mode': return [MODES[mode], MODE_TIP[mode], 'Click for ' + MODES[(mode + 1) % MODES.length], 'M'];
+    case 'snd': return [A.on ? 'Sound on' : 'Sound off', A.on ? 'The patches you wake are singing' : 'Turn on to hear the garden', A.on ? 'Click to mute' : 'Click to listen'];
+    case 'pal': return ['Palette: ' + PALS[pal].name, 'Colours for the garden and the score', 'Click for ' + PALS[pal >= 2 ? 0 : pal + 1].name];
+    case 'art': return ['Art mode', 'Hides the controls and lets the garden tend itself', '', 'P'];
+    case 'post': return ['Poster', 'A print of this garden to save'];
+    case 'new': return ['New garden', 'Grow a fresh one from a new seed'];
+    case 'hlp': return ['Keys', 'Every shortcut in one list', '', '?'];
+  }
+  return null;
+}
+const tip = $('tip');
+let tipOn = null, tipTimer = 0, tipLastHide = 0;
+function tipRefresh() {
+  if (!tipOn) return;
+  const t = tipFor(tipOn.id); if (!t) return;
+  const [head, body, act, key] = t;
+  tip.innerHTML = '';
+  const b = document.createElement('b'); b.textContent = head;
+  if (key) { const kb = document.createElement('kbd'); kb.textContent = key; b.appendChild(kb); }
+  tip.appendChild(b);
+  for (const line of [body, act]) if (line) { const sp = document.createElement('span'); sp.textContent = line; tip.appendChild(sp); }
+  const r = tipOn.getBoundingClientRect(), w = tip.offsetWidth;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+  tip.style.top = (r.bottom + 8) + 'px';
+}
+function tipShow(btn) {
+  clearTimeout(tipTimer);
+  const go = () => { tipOn = btn; tipRefresh(); tip.classList.add('on'); };
+  if (performance.now() - tipLastHide < 400 || tip.classList.contains('on')) go(); else tipTimer = setTimeout(go, 280);
+}
+function tipHide() {
+  clearTimeout(tipTimer);
+  if (tip.classList.contains('on')) tipLastHide = performance.now();
+  tipOn = null; tip.classList.remove('on');
+}
+for (const btn of $('tools').querySelectorAll('button')) {
+  btn.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') tipShow(btn); });
+  btn.addEventListener('pointerleave', tipHide);
+  btn.addEventListener('focus', () => { if (btn.matches(':focus-visible')) tipShow(btn); });
+  btn.addEventListener('blur', tipHide);
+  btn.addEventListener('click', tipHide);   // the toast takes over once clicked
+}
+
 function start(data) {
   let p = 0;
   try { p = +(localStorage.getItem('gg-pal') || 0) || 0; } catch (e) {}
@@ -2186,7 +2267,7 @@ function start(data) {
   if (data && data.holiday) setHoliday(true, true);
   setMode(data && typeof data.mode === 'number' ? data.mode : 0, true);
   if (mode === 3) paintInv();
-  renderInv(); renderBelly(); updateSing(); resize();
+  renderInv(); renderBelly(); updateSing(); resize(); syncTools();
   document.fonts.load('40px "Culvert Wide"', 'GLICKARDENglickarden').then(() => { fontReady = true; logoDirty = true; }).catch(() => {});
   window.claude?.hot?.snapshot?.(snapshot);
   requestAnimationFrame(t => { last = t; frame(t); });
