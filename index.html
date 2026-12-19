@@ -47,8 +47,8 @@ button svg{width:20px;height:20px;display:block;fill:currentColor}
 #hud .row{display:flex;align-items:center;gap:8px;white-space:nowrap}
 #hud .dim{opacity:.6}
 #clock{width:34px;height:14px;display:block}
-#vrow{display:none}
-body.vigil #vrow{display:flex}
+#hud #vrow{display:none}
+body.vigil #hud #vrow{display:flex}
 #lights{display:flex;gap:3px}
 #lights i{display:block;width:7px;height:11px;border-radius:2px 2px 4px 4px;background:#f2c75c;box-shadow:0 0 6px #f2c75c99}
 #lights i.off{background:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 45%,transparent)}
@@ -109,7 +109,16 @@ body.art #top,body.art #hud,body.art #pad,body.art #tray,body.art #help{display:
 body.art #artx{display:inline-flex}
 #artx:hover{opacity:1}
 @media (pointer:coarse),(max-width:700px){#pad{display:flex}#tray{bottom:190px}.keyonly{display:none}}
-@media (max-width:560px){#mode span{display:none}#logo{height:30px}#hud{bottom:190px}
+@media (max-width:560px){#mode span{display:none}#logo{height:30px}
+  /* phones: the HUD folds into one strip that sits on the control dock, and the extras drop out */
+  #pad{left:14px;right:14px;justify-content:space-between}
+  #hud{left:14px;right:14px;bottom:178px;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px}
+  #hud #rwho,#seed,#extra{display:none}
+  #rseed{order:9}
+  #bdots{gap:2px}#bdots i{width:5px;height:5px}
+  body.vigil #hud #rbelly,body.vigil #singt{display:none}
+  #song{width:64px}
+  #tray{bottom:224px}
   #top{flex-wrap:wrap;gap:8px}#tools{margin-left:0;flex:1 1 100%;justify-content:space-between}#tools button{width:42px;min-width:42px}
   #toast{top:128px}#help{top:126px}}
 </style>
@@ -145,11 +154,11 @@ body.art #artx{display:inline-flex}
   <div><b>+ −</b>zoom</div>
 </div>
 <div class="float glass" id="hud">
-  <div class="row dim"><span id="seed">—</span><canvas id="clock" aria-hidden="true"></canvas></div>
+  <div class="row dim" id="rseed"><span id="seed">—</span><canvas id="clock" aria-hidden="true"></canvas></div>
   <div class="row" id="vrow"><span id="lights" aria-label="Light"></span><span id="vnight"></span><span id="song"><b></b></span></div>
-  <div class="row"><span id="who"></span><span id="combos" class="dim"></span></div>
-  <div class="row"><span id="bars"></span><span id="singt">0 singing</span></div>
-  <div class="row"><span id="bdots"></span><span id="extra" class="dim"></span></div>
+  <div class="row" id="rwho"><span id="who"></span><span id="combos" class="dim"></span></div>
+  <div class="row" id="rsing"><span id="bars"></span><span id="singt">0 singing</span></div>
+  <div class="row" id="rbelly"><span id="bdots"></span><span id="extra" class="dim"></span></div>
 </div>
 <div class="float glass" id="tray"><div id="trayname"></div><div id="sw" aria-label="Cuttings"></div></div>
 <div class="float" id="pad">
@@ -1209,7 +1218,7 @@ function renderBelly() {
 }
 function updateSing() {
   const live = patches.filter(p => !p.dead && p.cells.size), aw = live.filter(p => p.awake).length;
-  $('singt').textContent = aw + ' of ' + live.length + ' singing' + (mode === 1 ? ' · ' + Math.round(aw / Math.max(1, live.length) * 100) + '%' : '');
+  $('singt').textContent = aw + (innerWidth <= 560 ? '/' : ' of ') + live.length + ' singing' + (mode === 1 ? ' · ' + Math.round(aw / Math.max(1, live.length) * 100) + '%' : '');
   if (mode === 1 && !questDone && live.length && aw === live.length) {
     questDone = true;
     for (let k = 0; k < 8; k++) ripples.push({x: P.x + (Math.random() - .5) * 40, y: P.y + (Math.random() - .5) * 30, t0: performance.now() + k * 300, speed: 14, max: 40});
