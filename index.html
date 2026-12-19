@@ -46,6 +46,7 @@ button svg{width:20px;height:20px;display:block;fill:currentColor}
 #hud{left:16px;bottom:16px;display:flex;flex-direction:column;gap:6px;padding:10px 12px;font-size:13px;pointer-events:none}
 #hud .row{display:flex;align-items:center;gap:8px;white-space:nowrap}
 #hud .dim{opacity:.6}
+#clock{width:34px;height:14px;display:block}
 #bars{display:flex;gap:2px;align-items:flex-end;height:12px}
 #bars i{display:block;width:3px;background:var(--acc);border-radius:1px;height:3px}
 #bdots{display:flex;gap:3px}
@@ -124,7 +125,7 @@ body.art #artx{display:inline-flex}
   <div><b>+ −</b>zoom</div>
 </div>
 <div class="float glass" id="hud">
-  <div class="row dim" id="seed">—</div>
+  <div class="row dim"><span id="seed">—</span><canvas id="clock" aria-hidden="true"></canvas></div>
   <div class="row"><span id="who"></span><span id="combos" class="dim"></span></div>
   <div class="row"><span id="bars"></span><span id="singt">0 singing</span></div>
   <div class="row"><span id="bdots"></span><span id="extra" class="dim"></span></div>
@@ -151,7 +152,7 @@ body.art #artx{display:inline-flex}
 // ================= world: a wrapping grid, so it never ends
 const W = 72, H = 54, N = W * H;
 const T = {E: 0, TILE: 1, DOT: 2, RING: 3, CROSS: 4, STRIPE: 5, SPECK: 6, HALF: 7, WAVE: 8, TRI: 9, KNOT: 10,
-  BRICK: 11, PETAL: 12, MAW: 13, BUBBLE: 14, STAR: 15, GEM: 16, SHELL: 17, MOON: 18, MESH: 19, DROP: 20, SPROUT: 21, GIFT: 22};
+  BRICK: 11, PETAL: 12, MAW: 13, BUBBLE: 14, STAR: 15, GEM: 16, SHELL: 17, MOON: 18, MESH: 19, DROP: 20, SPROUT: 21, GIFT: 22, GRAFT: 23, NIGHT: 24};
 const TY = [null,
   {name: 'Stone', solid: 1, push: 1, cols: [0, 0, 8, 10, 7], shapes: ['blob', 'loop', 'ellipse'], k: 2, inst: 'kick', oct: -1, verb: 'knocked'},
   {name: 'Berry', cols: [1, 4, 5, 2, 0], shapes: ['blob', 'scatter', 'trail', 'ellipse'], k: 4, inst: 'pluck', oct: 1, verb: 'eaten'},
@@ -174,8 +175,10 @@ const TY = [null,
   {name: 'Mesh', solid: 2, cols: [6, 9, 8], shapes: ['loop', 'blob', 'ellipse'], k: 6, inst: 'shaker', oct: 0, verb: 'shaken'},
   {name: 'Dropping', cols: [12], shapes: ['blob'], k: 1, inst: 'blip', oct: -1, verb: 'sniffed'},
   {name: 'Sprout', cols: [7], shapes: ['blob'], k: 1, inst: 'pluck', oct: 2, verb: 'watered'},
-  {name: 'Gift', cols: [2, 0, 10], shapes: ['scatter'], k: 1, inst: 'bell', oct: 1, verb: 'unwrapped', size: [1, 3]}];
-const WEIGHT = [0, 7, 8, 4, 7, 4, 5, 5, 3, 3, 0, 5, 4, 2, 3, 3, 3, 2, 2, 3, 0, 0, 0];
+  {name: 'Gift', cols: [2, 0, 10], shapes: ['scatter'], k: 1, inst: 'bell', oct: 1, verb: 'unwrapped', size: [1, 3]},
+  {name: 'Graft', cols: [0], shapes: ['blob', 'scatter'], k: 3, inst: 'pluck', oct: 1, verb: 'tended', size: [5, 10]},
+  {name: 'Nightbloom', cols: [5, 0, 4], shapes: ['scatter', 'blob'], k: 2, inst: 'glass', oct: 1, verb: 'opened', size: [5, 10]}];
+const WEIGHT = [0, 7, 8, 4, 7, 4, 5, 5, 3, 3, 0, 5, 4, 2, 3, 3, 3, 2, 2, 3, 0, 0, 0, 0, 0];
 const FILLS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 15, 16, 17, 18, 19, 13, 10];
 const D = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
@@ -191,6 +194,7 @@ let pal = 0, rgb = [];
 const typ = new Uint8Array(N), col = new Uint8Array(N), rot = new Uint8Array(N), ov = new Uint8Array(N), ovc = new Uint8Array(N);
 const pid = new Int16Array(N).fill(-1), fl = new Float32Array(N), js = new Float32Array(N), jo = new Float32Array(N);
 const topT = new Uint8Array(N), topC = new Uint8Array(N), topR = new Uint8Array(N), stk = new Uint8Array(N);
+const gA = new Uint8Array(N), gB = new Uint8Array(N), gC = new Uint8Array(N);   // a graft's two parents, and the second parent's colour
 let patches = [], seedName = '';
 const timers = new Map();
 
@@ -234,6 +238,7 @@ function moveCell(i, j) {
   if (timers.has(i)) { timers.set(j, timers.get(i)); timers.delete(i); }
   if (p) { p.cells.delete(i); p.cells.add(j); }
   topT[j] = topT[i]; topC[j] = topC[i]; topR[j] = topR[i]; stk[j] = stk[i]; topT[i] = 0; stk[i] = 0;
+  gA[j] = gA[i]; gB[j] = gB[i]; gC[j] = gC[i];
   typ[i] = 0; pid[i] = -1; ov[i] = 0;
   if (p) meta(p);
 }
@@ -325,6 +330,7 @@ function gen(seed) {
   special = seed === 'halfpipe' ? 'half' : '';
   const rnd = rngFrom(seed);
   typ.fill(0); col.fill(0); rot.fill(0); ov.fill(0); pid.fill(-1); fl.fill(0); topT.fill(0); stk.fill(0); timers.clear();
+  gA.fill(0); gB.fill(0); hybrids.clear(); blooms = 0; hideout = null;
   patches = [];
   const only = special ? [T.HALF, T.HALF, T.HALF, T.RING, T.DOT, T.WAVE, T.STAR] : null;
   const kinds = [], count = 54 + (rnd() * 14 | 0);
@@ -497,9 +503,9 @@ function droneUpdate(t, now) {
   const gl = gloomNear(), tc = now ? .05 : 1.4;
   drone.vs.forEach((v, n) => { const fr = freq(degs[n], -1); v.o1.frequency.setTargetAtTime(fr, t, tc); v.o2.frequency.setTargetAtTime(fr, t, tc); });
   drone.vs[2].o1.detune.setTargetAtTime(gl > .35 ? -100 : 0, t, .6);
-  const night = isNight();
-  drone.g.gain.setTargetAtTime((.035 + .1 * a + .05 * pool) * (sleeping ? .5 : 1) * (night ? 1.2 : 1), t, 2);
-  drone.f.frequency.setTargetAtTime(Math.max(160, 240 + 650 * a + 380 * pool - 160 * gl - (night ? 90 : 0)), t, 2);
+  const night = Math.max(isNight() ? 1 : 0, dark);
+  drone.g.gain.setTargetAtTime((.035 + .1 * a + .05 * pool) * (sleeping ? .5 : 1) * (1 + night * .2), t, 2);
+  drone.f.frequency.setTargetAtTime(Math.max(160, 240 + 650 * a + 380 * pool - 160 * gl - night * 90), t, 2);
 }
 function playStep(s, t) {
   const L = listener(), root = chordRoot(), live = patches.filter(p => p.awake && !p.dead && p.cells.size);
@@ -510,12 +516,14 @@ function playStep(s, t) {
   const night = isNight();
   for (const p of live) {
     if (n >= (sleeping ? 5 : 12)) break;
-    if (!p.pat[s] || Math.random() > p.prob * (night ? .7 : 1)) continue;
+    if (!p.pat[s] || Math.random() > p.prob * (night ? .7 : 1) * (GLOWS.has(p.type) ? 1 + dark * .5 : 1)) continue;
+    if ((p.type === T.PETAL || p.type === T.CROSS) && Math.random() < dark * .75) continue;   // closed for the night
+    if (p.type === T.NIGHT && dark < .3) continue;
     const g = 1 / (1 + d2(p) / 70);
     if (g < .04) continue;
     if (p.type === T.WAVE && (s !== 0 || A.bar % 2)) continue;
     const tone = [0, 2, 4][(s + p.id) % 3] + (p.type === T.DOT && s % 4 === 3 ? 7 : 0);
-    play(p.type, p.deg + root + tone, g, wdx(p.cx, L.x) / 14, t);
+    play(p.type === T.GRAFT && p.pa ? (s & 4 ? p.pb : p.pa) : p.type, p.deg + root + tone, g, wdx(p.cx, L.x) / 14, t);   // a graft trades its parents' voices
     pushV(t, () => flashPatch(p, s));
     n++;
   }
@@ -846,6 +854,8 @@ function enter(i) {
     case T.SPROUT: if (soft) oneShot(t, deg + 4, .25, pan); break;
     case T.MESH: oneShot(t, 0, .4, pan); break;
     case T.GIFT: unwrap(i); break;
+    case T.GRAFT: if (soft) { oneShot(gA[i] || T.DOT, deg + (i % 5), .3, pan); oneShot(gB[i] || T.RING, deg + 2 + (i % 3), .22, pan); } break;
+    case T.NIGHT: if (soft) oneShot(t, deg + (i % 5), .35, pan); break;
   }
 }
 function eat(i, amount) {
@@ -1004,15 +1014,21 @@ function tend() {
     case T.SHELL: rot[i] = (rot[i] + 1) % 4; nudgeShell(p, P.dir); oneShot(t, p.deg, .7, pan); break;
     case T.MAW: oneShot(t, 0, .9, pan); toast('It licks its teeth'); return;
     case T.GIFT: unwrap(i); return;
+    case T.GRAFT: {
+      const a = gA[i] || T.DOT, b = gB[i] || T.RING;
+      for (const j of p.cells) fl[j] = 1;
+      [0, 2, 4, 7].forEach((k, n) => setTimeout(() => oneShot(n % 2 ? b : a, p.deg + k, .55, pan), n * 90));
+      toast(graftName(a, b) + ' hybrid'); return;
+    }
     case T.MESH: for (const j of p.cells) fl[j] = .8; oneShot(t, 0, .8, pan); break;
     case T.DROP: toast('Give it time. Something will grow'); return;
     case T.SPROUT: { const tm = timers.get(i); if (tm) tm.at -= 6000; oneShot(t, p.deg + 4, .5, pan); toast('Watered'); return; }
   }
   toast(TY[t].name + ' ' + TY[t].verb);
 }
-function addInv(t, c) {
+function addInv(t, c, g) {
   if (mode === 3) return;
-  inv.push({t, c}); if (inv.length > 9) inv.shift();
+  inv.push(g ? {t, c, ...g} : {t, c}); if (inv.length > 9) inv.shift();
   sel = inv.length - 1; renderInv();
 }
 function cut() {
@@ -1024,7 +1040,7 @@ function cut() {
   const t = typ[i];
   if (t === T.GIFT) { toast('It is a present. Step on it'); return; }
   if (t === T.KNOT || t === T.DROP || t === T.MAW) { toast(t === T.MAW ? 'It would bite' : t === T.DROP ? 'No thank you' : 'Gates cannot be cut'); return; }
-  addInv(t === T.SPROUT ? T.PETAL : t, col[i]); fl[i] = 1; awaken(pid[i], true);
+  addInv(t === T.SPROUT ? T.PETAL : t, col[i], t === T.GRAFT && gA[i] ? {a: gA[i], b: gB[i], c2: gC[i]} : null); fl[i] = 1; awaken(pid[i], true);
   burstAt(i, rgb[col[i]], 6, 2);
   oneShot(T.DOT, 6, .5, panOf(i), 1);
   toast('Took a ' + TY[t].name.toLowerCase() + ' cutting');
@@ -1039,22 +1055,27 @@ function plant() {
   const it = inv[sel];
   if (mode !== 3) { inv.splice(sel, 1); sel = inv.length - 1; }
   renderInv();
-  grow(it.t, it.c, fx, fy, TY[it.t].size ? sizeOf(it.t, Math.random) + 2 : 14 + (Math.random() * 26 | 0));
+  grow(it.t, it.c, fx, fy, TY[it.t].size ? sizeOf(it.t, Math.random) + 2 : 14 + (Math.random() * 26 | 0), it.a ? it : null);
   toast('Planted ' + TY[it.t].name.toLowerCase());
 }
-function grow(t, c, x, y, size) {
+function grow(t, c, x, y, size, g) {
   const m = TY[t], sk = m.shapes[Math.random() * m.shapes.length | 0];
   const dd = i => wdx(i % W, x) ** 2 + wdy((i / W) | 0, y) ** 2;
   const cells = shape(sk, x, y, size, Math.random).sort((a, b) => dd(a) - dd(b));
   const p = newPatch(t, c), base = Math.random() * 4 | 0, now = performance.now();
   p.awake = true;
-  cells.forEach((i, n) => growQ.push({i, at: now + n * 45, t, c, p, r: cellRot(t, Math.random, base), note: n % 4 === 0 ? n / 4 : -1}));
+  if (g) { p.pa = g.a; p.pb = g.b; p.c2 = g.c2; p.key = g.a + '-' + g.b; }
+  cells.forEach((i, n) => growQ.push({i, at: now + n * 45, t, c, p, g, r: cellRot(t, Math.random, base), note: n % 4 === 0 ? n / 4 : -1}));
   return p;
 }
 function paint(i) {
   const it = inv[sel];
-  if (!brushPatch || brushPatch.type !== it.t || brushPatch.color !== it.c) { brushPatch = newPatch(it.t, it.c); brushPatch.awake = true; }
+  if (!brushPatch || brushPatch.type !== it.t || brushPatch.color !== it.c || brushPatch.key !== (it.a ? it.a + '-' + it.b : undefined)) {
+    brushPatch = newPatch(it.t, it.c); brushPatch.awake = true;
+    if (it.a) { brushPatch.pa = it.a; brushPatch.pb = it.b; brushPatch.c2 = it.c2; brushPatch.key = it.a + '-' + it.b; }
+  }
   setCell(i, it.t, it.c, brushPatch, cellRot(it.t, Math.random, P.dir));
+  if (it.a) setGraft(i, it);
   fl[i] = 1; meta(brushPatch); updateSing();
   oneShot(it.t === T.MAW || it.t === T.DROP ? T.DOT : it.t, brushPatch.deg + (i % 5), .3, 0);
 }
@@ -1136,14 +1157,15 @@ function renderInv() {
   tray.classList.toggle('on', inv.length > 0);
   inv.forEach((it, n) => {
     const c = document.createElement('canvas'), d = devicePixelRatio || 1;
-    c.width = c.height = 34 * d; c.title = TY[it.t].name + (n < 9 ? ' (' + (n + 1) + ')' : '');
+    c.width = c.height = 34 * d; c.title = (it.a ? graftName(it.a, it.b) : TY[it.t].name) + (n < 9 ? ' (' + (n + 1) + ')' : '');
     if (n === sel) c.className = 'sel';
     const x = c.getContext('2d'); x.scale(d, d);
-    glyph(x, it.t, 8, 8, 18, rgb[it.c], it.t === T.STRIPE ? 4 : it.t === T.TRI ? 0 : 0, 1, 0, 0);
+    if (it.t === T.GRAFT && it.a) drawGraft(x, it.a, it.b, rgb[it.c], rgb[it.c2], 8, 8, 18, 1, 0, 0, 0, true);
+    else glyph(x, it.t, 8, 8, 18, rgb[it.c], it.t === T.STRIPE ? 4 : it.t === T.TRI ? 0 : 0, 1, 0, 0);
     c.onclick = () => { sel = n; renderInv(); };
     box.append(c);
   });
-  $('trayname').textContent = sel >= 0 && inv[sel] ? TY[inv[sel].t].name + (mode === 3 ? '' : ' cutting') + (P.brush ? ' · brush' : '') : '';
+  $('trayname').textContent = sel >= 0 && inv[sel] ? (inv[sel].a ? graftName(inv[sel].a, inv[sel].b) : TY[inv[sel].t].name) + (mode === 3 ? '' : ' cutting') + (P.brush ? ' · brush' : '') : '';
   const s = box.children[sel]; if (s) s.scrollIntoView({block: 'nearest', inline: 'nearest'});
 }
 function renderBelly() {
@@ -1152,7 +1174,8 @@ function renderBelly() {
   [...b.children].forEach((d, k) => d.className = k < belly ? 'f' : '');
   $('who').textContent = KINDS[P.kind];
   $('combos').textContent = combos.size + ' of ' + COMBOS.length + ' combos';
-  $('extra').textContent = [stars ? stars + (stars === 1 ? ' star' : ' stars') : '', P.crown ? 'crowned' : ''].filter(Boolean).join(' · ');
+  $('extra').textContent = [stars ? stars + (stars === 1 ? ' star' : ' stars') : '', hybrids.size ? hybrids.size + (hybrids.size === 1 ? ' hybrid' : ' hybrids') : '',
+    blooms ? blooms + (blooms === 1 ? ' nightbloom' : ' nightblooms') : '', P.crown ? 'crowned' : ''].filter(Boolean).join(' · ');
 }
 function updateSing() {
   const live = patches.filter(p => !p.dead && p.cells.size), aw = live.filter(p => p.awake).length;
@@ -1308,6 +1331,12 @@ function glyph(c, t, x, y, s, rgbA, r, k, f, time, i = 0, alive = true) {
       c.beginPath(); c.moveTo(cxp, y + s * .85); c.quadraticCurveTo(cxp, cyp, cxp + sw, y + s * .3); c.stroke();
       c.beginPath(); c.ellipse(cxp + s * .14 + sw, y + s * .42, s * .14, s * .07, -.5, 0, 6.283); c.ellipse(cxp - s * .12 + sw, y + s * .55, s * .12, s * .06, .5, 0, 6.283); c.fill(); break;
     }
+    case T.GRAFT: drawGraft(c, T.DOT, T.RING, rgbA, rgbA, x, y, s, k, f, time, i, alive); break;   // parents unknown, e.g. a stacked top
+    case T.NIGHT: {
+      c.save(); c.translate(cxp, cyp); c.rotate(alive ? time * .15 + i : i);
+      for (let q = 0; q < 6; q++) { const a = q * 1.0472; c.beginPath(); c.ellipse(Math.cos(a) * s * .24 * k, Math.sin(a) * s * .24 * k, s * .21 * k, s * .085 * k, a, 0, 6.283); c.fill(); }
+      c.fillStyle = '#fff4cf'; c.beginPath(); c.arc(0, 0, s * .085 * k, 0, 6.283); c.fill(); c.restore(); break;
+    }
     case T.GIFT: {
       c.fillRect(x + s * .12, y + s * .3, s * .76, s * .6);
       c.fillStyle = '#f2c14e'; c.fillRect(cxp - s * .06, y + s * .3, s * .12, s * .6); c.fillRect(x + s * .12, y + s * .52, s * .76, s * .1);
@@ -1319,6 +1348,20 @@ function glyph(c, t, x, y, s, rgbA, r, k, f, time, i = 0, alive = true) {
     else if (t === T.DOT) { c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.arc(cxp - s * .16 * k, cyp - s * .16 * k, s * .1 * k, 0, 6.283); c.fill(); }
     else if (t === T.RING) { c.fillStyle = '#c9a227'; c.fillRect(cxp - s * .1, y + s * .0, s * .2, s * .12); }
   }
+}
+// a hybrid: each parent's glyph clipped to one half of the cell, the seam running either way so a patch reads as a quilt
+function drawGraft(c, a, b, ca, cb, x, y, s, k, f, time, i, alive) {
+  const slash = hash01(i * 3 + 1) < .5;
+  const tris = slash ? [[x, y, x + s, y, x, y + s], [x + s, y, x + s, y + s, x, y + s]] : [[x, y, x + s, y, x + s, y + s], [x, y, x + s, y + s, x, y + s]];
+  [[a, ca], [b, cb]].forEach(([t, cc], n) => {
+    const q = tris[n];
+    c.save(); c.beginPath(); c.moveTo(q[0], q[1]); c.lineTo(q[2], q[3]); c.lineTo(q[4], q[5]); c.closePath(); c.clip();
+    glyph(c, t, x, y, s, cc, t === T.STRIPE ? 4 : 0, k, f, time, i, alive);
+    c.restore();
+  });
+  c.save(); c.globalAlpha *= .35; c.strokeStyle = PALS[pal].bg; c.lineWidth = Math.max(1, s * .05); c.beginPath();   // the seam
+  if (slash) { c.moveTo(x + s, y); c.lineTo(x, y + s); } else { c.moveTo(x, y); c.lineTo(x + s, y + s); }
+  c.stroke(); c.restore();
 }
 // the main character, also used in the logo
 function mixHex(a, b, k) { const A = hexRgb(a), B = hexRgb(b); return 'rgb(' + A.map((v, n) => Math.round(v + (B[n] - v) * k)).join(',') + ')'; }
@@ -1463,8 +1506,9 @@ function draw(now) {
   const egg = now < eggHalf;
   const cell = (i, x, y, a) => {
     const t = typ[i], p = patches[pid[i]], alive = p && p.awake, f = fl[i];
+    const shut = t === T.PETAL || t === T.CROSS ? 1 - dark * .45 : t === T.NIGHT ? .38 + .62 * dark : 1;   // blooms close at dusk, nightblooms open
     cx.globalAlpha = a * (alive ? 1 : .58);
-    const k = js[i] * (1 + f * .22) * (alive ? 1 + Math.sin(time * 2 + p.id) * .02 : 1);
+    const k = js[i] * shut * (1 + f * .22) * (alive ? 1 + Math.sin(time * 2 + p.id) * .02 : 1);
     const gold = p && p.gold > now;
     const X = ox + x * s, Y = oy + y * s, an = alive && !egg && (buddy(i, x, y) || glowing(x, y, now)), shake = (wob.get(i) || 0) > now;
     let ff = f;
@@ -1475,6 +1519,7 @@ function draw(now) {
       cx.translate(-X - s / 2, -Y - s / 2);
     }
     if (egg) glyph(cx, T.HALF, X, Y, s, rgb[col[i]], (x + y + Math.floor(time * 4)) % 4, k, f, time, i, true);
+    else if (t === T.GRAFT && gA[i]) drawGraft(cx, gA[i], gB[i], rgb[col[i]], rgb[gC[i]], X, Y, s, k, ff, time, i, alive);
     else glyph(cx, t, X, Y, s, gold ? rgb[13] : rgb[col[i]], rot[i], k, gold ? Math.max(ff, .5 + .5 * Math.sin(time * 5 + x * .7 + y * .4)) : ff, time, i, t === T.STRIPE ? an : alive);
     if (ov[i] && !egg) glyph(cx, T.CROSS, X + s * .08, Y - s * .06, s, rgb[ovc[i]], 0, .8, f, time, i, alive);
     if (an || shake) cx.restore();
@@ -1513,6 +1558,21 @@ function draw(now) {
   drawSnow(time);
   for (const q of parts) { cx.globalAlpha = Math.max(0, q.life); cx.fillStyle = Array.isArray(q.c) ? shade(q.c, .2) : q.c; const z = q.s * s; cx.fillRect(ox + q.x * s - z / 2, oy + q.y * s - z / 2, z, z); }
   cx.globalAlpha = 1;
+  const warm = warmAt(now);
+  if (warm > .01) { cx.fillStyle = 'rgba(255,128,64,' + (.11 * warm).toFixed(3) + ')'; cx.fillRect(0, 0, cw, ch); }
+  if (!night && dark > .01) {
+    const g = cx.createRadialGradient(px, gy, s * 1.5, px, gy, s * 9);
+    g.addColorStop(0, 'rgba(8,8,24,' + (.22 * dark).toFixed(3) + ')'); g.addColorStop(1, 'rgba(8,8,24,' + (.8 * dark).toFixed(3) + ')');
+    cx.fillStyle = g; cx.fillRect(0, 0, cw, ch);
+    // what is singing shows through, and the night things glow on their own
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = I(x, y), t = typ[i];
+      if (!t) continue;
+      if (GLOWS.has(t)) cell(i, x, y, dark * (.62 + .38 * Math.sin(time * 1.4 + i)));
+      else if (fl[i] > .25) cell(i, x, y, Math.min(1, fl[i] * 1.2) * dark);
+    }
+    cx.globalAlpha = 1;
+  }
   if (night) {
     const g = cx.createRadialGradient(px, gy, s * 1.2, px, gy, s * 6.5);
     g.addColorStop(0, 'rgba(6,5,8,0)'); g.addColorStop(1, 'rgba(6,5,8,.93)');
@@ -1522,6 +1582,7 @@ function draw(now) {
     for (const m of moths) { const mx = ox + m.x * s, my = oy + m.y * s, gg = cx.createRadialGradient(mx, my, 0, mx, my, s * .9); gg.addColorStop(0, 'rgba(255,236,170,.75)'); gg.addColorStop(1, 'rgba(255,236,170,0)'); cx.fillStyle = gg; cx.fillRect(mx - s, my - s, s * 2, s * 2); }
     for (const e of ents) if (e.kind === 'good' && !e.off) { const ex = ox + (P.fx + wdx(e.fx, P.fx) + .5) * s, ey = oy + (P.fy + wdy(e.fy, P.fy) + .5) * s, gg = cx.createRadialGradient(ex, ey, 0, ex, ey, s * 3); gg.addColorStop(0, 'rgba(242,199,92,.4)'); gg.addColorStop(1, 'rgba(242,199,92,0)'); cx.fillStyle = gg; cx.fillRect(ex - s * 3, ey - s * 3, s * 6, s * 6); drawEnt(e, ox, oy, s, time); }
   }
+  drawFlies(ox, oy, s, time);
 }
 
 // ================= one-off events: the garden surprises you now and then
@@ -1710,6 +1771,136 @@ function drawEvents(ox, oy, s, now, time) {
     cx.globalAlpha = .12; for (let k = 0; k < 5; k++) cx.fillRect(s * (1.5 - k * .9), s * .8, s * .4, s * 1.1);
     cx.restore();
   }
+}
+
+// ================= cross-pollination: two singing patches that share a border can seed a hybrid between them
+const NOGRAFT = new Set([T.KNOT, T.MAW, T.DROP, T.SPROUT, T.GIFT, T.GRAFT, T.NIGHT]);
+const N8 = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+const hybrids = new Set();
+const graftName = (a, b) => TY[a].name + ' × ' + TY[b].name;
+let pollT = 0;
+function setGraft(i, g) { gA[i] = g.a; gB[i] = g.b; gC[i] = g.c2; }
+function pollinate(now) {
+  if (now < pollT || P.hidden) return;
+  pollT = now + 3500 + Math.random() * 5000;
+  const me = I(P.x, P.y);
+  for (let n = 0; n < 140; n++) {
+    const x = P.x + Math.round((Math.random() - .5) * 32), y = P.y + Math.round((Math.random() - .5) * 24), i = I(x, y);
+    if (typ[i] || i === me || entAt(i)) continue;
+    let a = 0, ca = 0, b = 0, cb = 0, host = null;
+    for (const [dx, dy] of N8) {
+      const j = I(x + dx, y + dy), t = typ[j], p = patches[pid[j]];
+      if (!t || !p) continue;
+      if (t === T.GRAFT) { if (p.key && p.cells.size < 10 && !host) host = p; continue; }
+      if (NOGRAFT.has(t) || !p.awake || p.cells.size < 3) continue;
+      if (!a) { a = t; ca = col[j]; } else if (t !== a && !b) { b = t; cb = col[j]; }
+    }
+    if (!b) continue;
+    if (a > b) [a, b, ca, cb] = [b, a, cb, ca];   // one hybrid per pair, whichever side it grows from
+    const key = a + '-' + b;
+    if (host && host.key !== key) host = null;
+    if (!host) { host = newPatch(T.GRAFT, ca); host.awake = true; host.pa = a; host.pb = b; host.c2 = cb; host.key = key; }
+    setCell(i, T.GRAFT, host.color, host); setGraft(i, {a, b, c2: host.c2}); fl[i] = 1; meta(host);
+    const pan = wdx(x, P.x) / 12;
+    burst(x + .5, y + .5, rgb[host.c2], 6, 2);
+    oneShot(a, host.deg + 2, .2, pan); oneShot(b, host.deg + 4, .16, pan);
+    if (!hybrids.has(key)) {
+      hybrids.add(key); renderBelly();
+      ripples.push({x: x + .5, y: y + .5, t0: now, speed: 8, max: 5});
+      toast('A new hybrid took: ' + graftName(a, b)); voice('found', pan);
+    }
+    updateSing();
+    return;
+  }
+}
+
+// ================= the day: a slow clock. Dusk closes the blooms, night brings fireflies that lead to hidden nightblooms
+const DAY = 360000;   // six minutes, dawn to dawn: day .3–.7, dusk .7–.8, night .8–.2, dawn .2–.3
+const GLOWS = new Set([T.MOON, T.STAR, T.GEM, T.BUBBLE, T.NIGHT]);
+let dayT0 = performance.now() - DAY * .32, dayName = '', dark = 0, blooms = 0, hideout = null, clockT = 0;
+const flies = [];
+const dayPh = now => (((now - dayT0) / DAY) % 1 + 1) % 1;
+const sstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+function darkAt(now) { if (mode === 2) return 1; const ph = dayPh(now); return ph < .5 ? 1 - sstep(.2, .3, ph) : sstep(.7, .8, ph); }
+function warmAt(now) { if (mode === 2) return 0; const ph = dayPh(now); return Math.max(0, 1 - Math.abs(ph - .25) / .07, 1 - Math.abs(ph - .75) / .07); }
+const DAY_SAY = {dawn: 'Dawn. The fireflies drift home', day: 'Morning. The blooms open again', dusk: 'Dusk. The blooms are closing and the moons wake up', night: 'Night. Fireflies are out. Follow them'};
+function pickHideout() {
+  for (let n = 0; n < 80; n++) {
+    const a = Math.random() * 6.283, r = 10 + Math.random() * 7, x = Math.round(P.x + Math.cos(a) * r), y = Math.round(P.y + Math.sin(a) * r);
+    let free = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (!typ[I(x + dx, y + dy)]) free++;
+    if (free >= 15) return {x, y, found: false, next: 0};
+  }
+  return null;
+}
+function dayTick(now, dt) {
+  dark = darkAt(now);
+  const ph = dayPh(now), name = ph < .2 || ph >= .8 ? 'night' : ph < .3 ? 'dawn' : ph < .7 ? 'day' : 'dusk';
+  if (name !== dayName) {
+    if (dayName && mode !== 2 && !artMode) { toast(DAY_SAY[name]); voice(name === 'night' || name === 'dusk' ? 'hush' : 'glow'); }
+    dayName = name;
+  }
+  const out = dark > .55;
+  if (out && (!hideout || (hideout.found && now > hideout.next))) hideout = pickHideout();
+  if (!out && hideout && !hideout.found) hideout = null;   // unfound, it slips away at dawn
+  if (hideout && !hideout.found && dist(hideout.x, hideout.y, P.x, P.y) < 1.6) {
+    hideout.found = true; hideout.next = now + 25000; blooms++;
+    grow(T.NIGHT, pick(TY[T.NIGHT].cols), hideout.x, hideout.y, 7 + (Math.random() * 5 | 0));
+    for (const q of patches) if (!q.dead && q.cells.size && dist(q.cx, q.cy, hideout.x, hideout.y) < 7) awaken(q.id, true);
+    ripples.push({x: hideout.x + .5, y: hideout.y + .5, t0: now, speed: 10, max: 10});
+    burst(hideout.x + .5, hideout.y + .5, '#ffe28c', 24, 5);
+    voice('lumen'); renderBelly(); updateSing();
+    toast('A nightbloom. It only opens in the dark');
+  }
+  // fireflies: most stream from you toward the hidden spot, the rest loiter
+  const want = out ? 14 : 0;
+  if (flies.length < want && Math.random() < dt * 5) {
+    const a = Math.random() * 6.283, r = 3 + Math.random() * 8;
+    flies.push({x: P.fx + .5 + Math.cos(a) * r, y: P.fy + .5 + Math.sin(a) * r, vx: 0, vy: 0, tx: 0, ty: 0, re: 0, u: .1 + Math.random() * .9, guide: Math.random() < .65, ph: Math.random() * 6.283, a: 0, out: false});
+  }
+  if (flies.length > want && Math.random() < dt * 4) { const f = flies.find(f => !f.out); if (f) f.out = true; }
+  for (let k = flies.length - 1; k >= 0; k--) {
+    const f = flies[k];
+    f.a += ((f.out ? 0 : 1) - f.a) * Math.min(1, dt * 1.5);
+    if (f.out && f.a < .02) { flies.splice(k, 1); continue; }
+    if (now > f.re) {
+      f.re = now + 900 + Math.random() * 900;
+      const h = hideout && !hideout.found ? hideout : null;
+      if (h && f.guide) {
+        f.u = f.u >= 1 ? .12 : Math.min(1, f.u + .15);
+        const hx = P.fx + wdx(h.x, P.fx) + .5, hy = P.fy + wdy(h.y, P.fy) + .5;
+        f.tx = P.fx + .5 + (hx - P.fx - .5) * f.u + (Math.random() - .5) * 1.4; f.ty = P.fy + .5 + (hy - P.fy - .5) * f.u + (Math.random() - .5) * 1.4;
+      } else { f.tx = P.fx + .5 + (Math.random() - .5) * 16; f.ty = P.fy + .5 + (Math.random() - .5) * 12; }
+    }
+    const ax = (f.tx - f.x) * .9 + Math.sin(now / 400 + f.ph) * 1.2, ay = (f.ty - f.y) * .9 + Math.cos(now / 470 + f.ph) * 1.2;
+    f.vx += (ax - f.vx) * dt * 1.6; f.vy += (ay - f.vy) * dt * 1.6;
+    const sp = Math.hypot(f.vx, f.vy); if (sp > 3.2) { f.vx *= 3.2 / sp; f.vy *= 3.2 / sp; }
+    f.x += f.vx * dt; f.y += f.vy * dt;
+  }
+  if (now - clockT > 500) { clockT = now; drawClock(ph); }
+}
+function drawFlies(ox, oy, s, time) {
+  for (const f of flies) {
+    const b = Math.max(0, Math.sin(time * 2.4 + f.ph)) ** 2, a = f.a * (.25 + .75 * b);
+    if (a < .02) continue;
+    const x = ox + f.x * s, y = oy + f.y * s, g = cx.createRadialGradient(x, y, 0, x, y, s * .8);
+    g.addColorStop(0, 'rgba(255,226,140,' + (.55 * a).toFixed(3) + ')'); g.addColorStop(1, 'rgba(255,226,140,0)');
+    cx.fillStyle = g; cx.fillRect(x - s * .8, y - s * .8, s * 1.6, s * 1.6);
+    cx.globalAlpha = Math.min(1, a * 1.4); cx.fillStyle = '#fff3c4'; cx.beginPath(); cx.arc(x, y, s * .07, 0, 6.283); cx.fill(); cx.globalAlpha = 1;
+  }
+}
+// the little sky in the HUD: the sun crosses by day, the moon by night
+function drawClock(ph) {
+  const c = $('clock'), d = Math.min(2, devicePixelRatio || 1), w = 34, h = 14;
+  if (c.width !== w * d) { c.width = w * d; c.height = h * d; }
+  const m = c.getContext('2d'), Pl = PALS[pal];
+  m.setTransform(d, 0, 0, d, 0, 0); m.clearRect(0, 0, w, h);
+  m.fillStyle = Pl.ink; m.globalAlpha = .5; m.fillRect(1, h - 1.5, w - 2, 1); m.globalAlpha = 1;
+  const sun = mode !== 2 && ph >= .2 && ph < .8, u = mode === 2 ? .5 : sun ? (ph - .2) / .6 : ((ph + .2) % 1) / .4;
+  const x = 4 + u * (w - 8), y = h - 4 - Math.sin(u * Math.PI) * (h - 7.5);
+  m.fillStyle = sun ? Pl.c[0] : Pl.ink;
+  m.beginPath(); m.arc(x, y, 2.6, 0, 6.283); m.fill();
+  if (!sun) { m.globalCompositeOperation = 'destination-out'; m.beginPath(); m.arc(x + 1.4, y - .9, 2.2, 0, 6.283); m.fill(); m.globalCompositeOperation = 'source-over'; }
 }
 
 // ================= holiday mode: snow, toques, bells, a sleigh, and Krampus after the wee patches
@@ -1920,6 +2111,7 @@ function update(now, dt) {
     const g = growQ.shift();
     if (!typ[g.i] && g.i !== I(P.x, P.y)) {
       setCell(g.i, g.t, g.c, g.p, g.r); fl[g.i] = 1; meta(g.p);
+      if (g.g) setGraft(g.i, g.g);
       if (g.note >= 0) oneShot([T.SPECK, T.HALF, T.TILE, T.MAW, T.BRICK, T.MESH].includes(g.t) ? T.DOT : g.t, g.p.deg + g.note, .28, wdx(g.i % W, P.x) / 12);
     }
     if (!growQ.length) updateSing();
@@ -1997,6 +2189,8 @@ function update(now, dt) {
   }
   for (let k = parts.length - 1; k >= 0; k--) { const q = parts[k]; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= .9; q.vy *= .9; q.life -= dt * 1.6; if (q.life <= 0) parts.splice(k, 1); }
   eventTick(now, dt);
+  dayTick(now, dt);
+  pollinate(now);
   krampusTick(now);
   if (artMode) autopilot(now);
   bars(now);
@@ -2167,7 +2361,8 @@ function dec(s, a, off = 0) { for (let i = 0; i < a.length; i++) a[i] = s.charCo
 function snapshot() {
   return {v: 4, holiday, kind: P.kind, combos: [...combos], top: [enc(topT), enc(topC), enc(topR), enc(stk)], seed: seedName, pal, mode, px: P.x, py: P.y, inv, sel, belly, stars, poops, crown: P.crown, eatenBy,
     g: {typ: enc(typ), col: enc(col), rot: enc(rot), ov: enc(ov), ovc: enc(ovc), pid: enc(pid, 1)},
-    pt: patches.map(p => [p.type, p.color, p.awake ? 1 : 0, p.flip, p.dead ? 1 : 0]),
+    pt: patches.map(p => [p.type, p.color, p.awake ? 1 : 0, p.flip, p.dead ? 1 : 0, p.pa || 0, p.pb || 0, p.c2 || 0]),
+    gr: [enc(gA), enc(gB), enc(gC)], hy: [...hybrids], blooms, dp: dayPh(performance.now()),
     en: ents.map(e => [e.x, e.y])};
 }
 function restore(d) {
@@ -2178,7 +2373,11 @@ function restore(d) {
     topT.fill(0); stk.fill(0);
     if (d.top) { dec(d.top[0], topT); dec(d.top[1], topC); dec(d.top[2], topR); dec(d.top[3], stk); }
     P.kind = d.kind || 0; combos.clear(); (d.combos || []).forEach(n => combos.add(n));
-    patches = d.pt.map((a, id) => ({id, type: a[0], color: a[1], awake: !!a[2], flip: a[3], dead: !!a[4], cells: new Set(), born: performance.now(), cx: 0, cy: 0, pat: [], deg: 0, prob: .8}));
+    patches = d.pt.map((a, id) => ({id, type: a[0], color: a[1], awake: !!a[2], flip: a[3], dead: !!a[4], cells: new Set(), born: performance.now(), cx: 0, cy: 0, pat: [], deg: 0, prob: .8,
+      ...(a[5] ? {pa: a[5], pb: a[6], c2: a[7], key: a[5] + '-' + a[6]} : {})}));
+    gA.fill(0); gB.fill(0); if (d.gr) { dec(d.gr[0], gA); dec(d.gr[1], gB); dec(d.gr[2], gC); }
+    hybrids.clear(); (d.hy || []).forEach(k => hybrids.add(k)); blooms = d.blooms || 0; hideout = null;
+    if (typeof d.dp === 'number') dayT0 = performance.now() - d.dp * DAY;
     timers.clear();
     const now = performance.now();
     for (let i = 0; i < N; i++) {
