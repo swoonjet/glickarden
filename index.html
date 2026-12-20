@@ -16,6 +16,9 @@
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:14px/1.4 "Instrument Sans",system-ui,sans-serif;overflow:hidden}
 #cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#grain,#grade{position:fixed;pointer-events:none}
+#grain{left:0;top:0;will-change:transform}
+#grade{inset:0;mix-blend-mode:soft-light}
 #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,color-mix(in srgb,var(--bg) 70%,transparent) 100%)}
 .float{position:fixed;z-index:2}
 .glass{background:color-mix(in srgb,var(--bg) 62%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:14px}
@@ -125,6 +128,7 @@ body.art #artx{display:inline-flex}
 </head>
 <body>
 <canvas id="cv" tabindex="0" aria-label="Glickarden. Use the arrow keys to walk."></canvas>
+<div id="grain" aria-hidden="true"></div><div id="grade" aria-hidden="true"></div>
 <div id="vig"></div>
 <div class="float" id="top">
   <div id="brand" class="glass"><canvas id="logo" role="img" aria-label="Glickarden"></canvas></div>
@@ -225,6 +229,7 @@ let pal = 0, rgb = [];
 const typ = new Uint8Array(N), col = new Uint8Array(N), rot = new Uint8Array(N), ov = new Uint8Array(N), ovc = new Uint8Array(N);
 const pid = new Int16Array(N).fill(-1), fl = new Float32Array(N), js = new Float32Array(N), jo = new Float32Array(N);
 const topT = new Uint8Array(N), topC = new Uint8Array(N), topR = new Uint8Array(N), stk = new Uint8Array(N);
+const bornAt = new Float64Array(N);   // when each cell grew in: young cells unfurl, and cells due in the future aren't drawn yet
 const gA = new Uint8Array(N), gB = new Uint8Array(N), gC = new Uint8Array(N);   // a graft's two parents, and the second parent's colour
 let patches = [], seedName = '';
 const timers = new Map();
@@ -255,7 +260,7 @@ function newPatch(t, c) {
 }
 function setCell(i, t, c, p, r = 0) {
   if (pid[i] >= 0 && patches[pid[i]]) patches[pid[i]].cells.delete(i);
-  typ[i] = t; col[i] = c; pid[i] = p.id; rot[i] = r; p.cells.add(i);
+  typ[i] = t; col[i] = c; pid[i] = p.id; rot[i] = r; p.cells.add(i); bornAt[i] = performance.now();
   js[i] = .84 + hash01(i * 7 + t) * .2; jo[i] = hash01(i * 13 + 5);
 }
 function clearCell(i) {
@@ -269,7 +274,7 @@ function moveCell(i, j) {
   if (timers.has(i)) { timers.set(j, timers.get(i)); timers.delete(i); }
   if (p) { p.cells.delete(i); p.cells.add(j); }
   topT[j] = topT[i]; topC[j] = topC[i]; topR[j] = topR[i]; stk[j] = stk[i]; topT[i] = 0; stk[i] = 0;
-  gA[j] = gA[i]; gB[j] = gB[i]; gC[j] = gC[i];
+  gA[j] = gA[i]; gB[j] = gB[i]; gC[j] = gC[i]; bornAt[j] = bornAt[i];
   typ[i] = 0; pid[i] = -1; ov[i] = 0;
   if (p) meta(p);
 }
@@ -388,7 +393,7 @@ const P = {x: W >> 1, y: H >> 1, fx: 0, fy: 0, dir: 0, moving: false, t0: 0, dur
 const bumps = new Map(), wob = new Map(), combos = new Set();
 const starlit = () => P.starOn || performance.now() < P.starUntil;
 let mawFed = 0, glow = null;
-const cam = {x: 0, y: 0, zoom: 1};
+const cam = {x: 0, y: 0, zoom: 1, az: 1};   // zoom is yours; az eases out as more of the garden sings
 let inv = [], sel = -1, brushPatch = null, belly = 6, steps = 0, stars = 0, poops = 0, questDone = false, eatenBy = 0;
 let latch = -1, nightUntil = 0, lastInput = performance.now(), sleeping = false, eggHalf = 0;
 const parts = [], ripples = [], growQ = [], erodeQ = [];
@@ -427,6 +432,9 @@ function burstAt(i, c, n, sp) { const [x, y] = near(i); burst(x + .5, y + .5, c,
 const A = {ctx: null, on: false, step: 0, bar: 0, next: 0, bpm: 72, timer: 0};
 const vq = [];
 let master, revIn, dlyIn, dly, noiseBuf, drone = null;
+// every interaction and event makes a sound. out() stamps lastSfx for anything that isn't the score; toast(), button presses
+// and startEvent() call ensureSound(), which plays a soft cue a moment later if their own code was silent
+let lastSfx = 0, inMusic = false;
 const spb = () => 60 / A.bpm / 4;
 function audioInit() {
   if (A.ctx) return;
@@ -476,6 +484,7 @@ function audioOn(on) {
   $('snd').setAttribute('aria-pressed', A.on); tipRefresh();
 }
 function out(t, pan, g, rv = .35, dl = .12) {
+  if (!inMusic) lastSfx = performance.now();
   const c = A.ctx, p = c.createStereoPanner(), v = c.createGain();
   p.pan.value = Math.max(-1, Math.min(1, pan)); v.gain.value = g;
   v.connect(p); p.connect(master);
@@ -485,7 +494,7 @@ function out(t, pan, g, rv = .35, dl = .12) {
 }
 function env(g, t, a, d, peak = 1) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d); }
 function osc(type, f, t, dest, stop) { const o = A.ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.connect(dest); o.start(t); o.stop(t + stop); return o; }
-function noise(t, dest, dur) { const s = A.ctx.createBufferSource(); s.buffer = noiseBuf; s.connect(dest); s.start(t, Math.random() * .5); s.stop(t + dur); return s; }
+function noise(t, dest, dur) { const s = A.ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.connect(dest); s.start(t, Math.random() * .5); s.stop(t + dur); return s; }
 function filt(type, f, q = 1) { const b = A.ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }
 function freq(deg, oct) {
   const sc = PALS[pal].scale, o = Math.floor(deg / 7), m = PALS[pal].root + 12 * (oct + o) + sc[((deg % 7) + 7) % 7];
@@ -523,7 +532,7 @@ function oneShot(type, deg, g, pan, oct = 0) { if (!A.on || !A.ctx) return; play
 function pushV(t, fn) { let k = vq.length; while (k && vq[k - 1].t > t) k--; vq.splice(k, 0, {t, fn}); }
 function schedule() {
   if (!A.on || !A.ctx) return;
-  while (A.next < A.ctx.currentTime + .14) { playStep(A.step, A.next); A.next += spb(); A.step = (A.step + 1) % 16; if (!A.step) A.bar++; }
+  while (A.next < A.ctx.currentTime + .14) { inMusic = true; try { playStep(A.step, A.next); } finally { inMusic = false; } A.next += spb(); A.step = (A.step + 1) % 16; if (!A.step) A.bar++; }
 }
 function gloomNear() { const g = ents.find(e => e.kind === 'evil'); if (!g || g.off) return 0; return Math.max(0, 1 - dist(g.fx, g.fy, P.fx, P.fy) / 12); }
 function droneUpdate(t, now) {
@@ -590,6 +599,7 @@ function playStep(s, t) {
 }
 let beat = 0;
 function flashPatch(p, s) {
+  p.pulse = 1;
   let k = 0;
   for (const i of p.cells) if (i % W % 16 === s) { fl[i] = 1; if (++k > 10) break; }
   if (!k) { const arr = [...p.cells]; fl[arr[Math.random() * arr.length | 0]] = 1; }
@@ -597,7 +607,11 @@ function flashPatch(p, s) {
 
 // ================= actions
 let toastT = 0;
-function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1800); }
+function ensureSound(kind = 'tick', pan = 0) {
+  const t0 = performance.now();
+  setTimeout(() => { if (lastSfx < t0 - 80) voice(kind, pan); }, 0);
+}
+function toast(msg, cue = 'tick') { ensureSound(cue); const el = $('toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1800); }
 function facing() { return [P.x + D[P.dir][0], P.y + D[P.dir][1]]; }
 function target() {
   const u = I(P.x, P.y);
@@ -636,7 +650,7 @@ function collapse(at, k) {
   shiftRun(at, k - 1);
 }
 function crumble(i) {
-  burstAt(i, rgb[col[i]], 16, 4);
+  burstAt(i, rgb[col[i]], 16, 4); shake(160, .05);
   voice('crumble', panOf(i));
   const p = patches[pid[i]];
   clearCell(i);
@@ -752,6 +766,7 @@ function tryMove(d) {
   P.lap[0] = Math.min(P.lap[0], P.x); P.lap[1] = Math.max(P.lap[1], P.x); P.lap[2] = Math.min(P.lap[2], P.y); P.lap[3] = Math.max(P.lap[3], P.y);
   if (!P.crown && P.lap[1] - P.lap[0] >= W && P.lap[3] - P.lap[2] >= H) crown();
   steps++;
+  if (!t) voice(kind === 2 ? 'float' : 'step', (steps % 2 ? .12 : -.12));
   if (starlit()) {
     for (const [ax, ay] of D) { const j = I(nx + ax, ny + ay); if (typ[j]) { fl[j] = 1; awaken(pid[j], true); } }
     burst(nx + .5, ny + .2, rgb[0], 3, 1.5);
@@ -763,9 +778,9 @@ function tryMove(d) {
 }
 function toggleLatch() {
   if (latch >= 0) { releaseLatch(true); return; }
-  if (P.kind !== 0) { toast('Only Sprout can carry things'); return; }
+  if (P.kind !== 0) { toast('Only Sprout can carry things', 'nope'); return; }
   const [fx, fy] = facing(), f = I(fx, fy), t = typ[f];
-  if (!t || t === T.KNOT || t === T.MAW) { toast(t ? 'That one will not budge' : 'Face a block, then press Shift to grab it'); return; }
+  if (!t || t === T.KNOT || t === T.MAW) { toast(t ? 'That one will not budge' : 'Face a block, then press Shift to grab it', 'nope'); return; }
   latch = f; fl[f] = 1; voice('thud', panOf(f));
   $('grabb').setAttribute('aria-pressed', 'true');
   toast('Holding the ' + TY[t].name.toLowerCase() + '. Walk anywhere, it follows. Shift lets go');
@@ -814,6 +829,23 @@ function voice(kind, pan = 0) {
     }
     case 'thunder': { INST.sub(t + .2, F(0, -3), 1.4, pan); const o = out(t, 0, .5, .8, 0), lp = filt('lowpass', 400, 1), e = A.ctx.createGain(); env(e, t, .05, 2.5); e.connect(lp); lp.connect(o); noise(t, e, 2.6); lp.frequency.exponentialRampToValueAtTime(70, t + 2.4); break; }
     case 'whale': { const o = out(t, 0, .5, .9, .3), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 1); e.gain.linearRampToValueAtTime(0, t + 4.5); e.connect(o); const q = osc('sine', F(0, -2), t, e, 4.6); q.frequency.linearRampToValueAtTime(F(4, -2), t + 1.6); q.frequency.linearRampToValueAtTime(F(2, -2), t + 3); q.frequency.linearRampToValueAtTime(F(-1, -2), t + 4.4); const v = A.ctx.createOscillator(), vg = A.ctx.createGain(); v.frequency.value = 5; vg.gain.value = 3; v.connect(vg); vg.connect(q.frequency); v.start(t); v.stop(t + 4.6); const e2 = A.ctx.createGain(); e2.gain.value = .3; e2.connect(e); const q2 = osc('triangle', F(0, -1), t, e2, 4.6); q2.frequency.linearRampToValueAtTime(F(4, -1), t + 1.6); q2.frequency.linearRampToValueAtTime(F(-1, -1), t + 4.4); break; }
+    case 'tick': INST.wood(t, F(4, 1), .35, pan); break;
+    case 'click': INST.clave(t, 0, .3, pan); INST.blip(t, F(7, 1), .22, pan); break;
+    case 'nope': INST.blip(t, F(2, 0), .5, pan); INST.blip(t + .09, F(0, 0), .45, pan); break;
+    case 'step': { const o = out(t, pan, .06, .06, 0), lp = filt('lowpass', 700 + Math.random() * 500, 1), e = A.ctx.createGain(); env(e, t, .002, .05); e.connect(lp); lp.connect(o); noise(t, e, .07); break; }
+    case 'float': { const o = out(t, pan, .05, .6, .1), e = A.ctx.createGain(); env(e, t, .02, .25); e.connect(o); const q = osc('sine', F(Math.random() * 5 | 0, 1), t, e, .3); q.frequency.exponentialRampToValueAtTime(q.frequency.value * 1.06, t + .25); break; }
+    case 'zoom': INST.pop(t, F(Math.round(cam.zoom * 4), 0), .3, pan); break;
+    case 'off': INST.blip(t, F(4, 1), .6, pan); INST.blip(t + .08, F(0, 1), .5, pan); break;
+    case 'yawn': { const o = out(t, pan, .2, .5, .1), e = A.ctx.createGain(); env(e, t, .15, .9); e.connect(o); const q = osc('triangle', F(4, 0), t, e, 1.1); q.frequency.exponentialRampToValueAtTime(F(-3, -1), t + .9); break; }
+    case 'shutter': INST.clave(t, 0, .9, pan); INST.hat(t + .05, 0, 3, pan); INST.clave(t + .11, 0, .6, pan); break;
+    case 'twinkle': INST.chime(t, F([7, 9, 11, 14][Math.random() * 4 | 0], 1), .22, pan); break;
+    case 'nibble': INST.wood(t, F(5, 1), .3, pan); INST.wood(t + .07, F(4, 1), .25, pan); break;
+    case 'warn': INST.tom(t, F(0, -1), 1, pan); INST.tom(t + .22, F(-1, -1), .9, pan); break;
+    case 'whoosh': { const o = out(t, pan, .3, .7, .1), bp = filt('bandpass', 3000, 3), e = A.ctx.createGain(); env(e, t, .08, 1.1); e.connect(bp); bp.connect(o); noise(t, e, 1.3); bp.frequency.exponentialRampToValueAtTime(500, t + 1.1); break; }
+    case 'parade': for (let q = 0; q < 6; q++) INST.tom(t + q * .09, F(q % 2 ? 2 : 0, -1), .5 + q * .08, pan); INST.clave(t + .54, 0, .8, pan); break;
+    case 'dawn': INST.breath(t, F(0, 0), 2, 0); [0, 4, 7].forEach((k, n) => INST.bell(t + .3 + n * .14, F(k, 0), .45, (n - 1) * .3)); break;
+    case 'breeze': { const o = out(t, pan, .16, .6, 0), bp = filt('bandpass', 500, 2), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 1.4); e.gain.linearRampToValueAtTime(0, t + 4.2); e.connect(bp); bp.connect(o); noise(t, e, 4.3); bp.frequency.exponentialRampToValueAtTime(1400, t + 1.8); bp.frequency.exponentialRampToValueAtTime(400, t + 4.2); break; }
+    case 'drizzle': { const o = out(t, 0, .2, .7, 0), hp = filt('highpass', 2500, .7), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 2); e.gain.linearRampToValueAtTime(.5, t + 6); e.gain.linearRampToValueAtTime(0, t + 9); e.connect(hp); hp.connect(o); noise(t, e, 9.1); INST.breath(t, F(4, -1), 1.2, 0); break; }
     case 'gust': { const o = out(t, 0, .35, .6, 0), bp = filt('bandpass', 400, 2), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 1.5); e.gain.linearRampToValueAtTime(0, t + 5); e.connect(bp); bp.connect(o); noise(t, e, 5.1); bp.frequency.exponentialRampToValueAtTime(1800, t + 2); bp.frequency.exponentialRampToValueAtTime(300, t + 5); INST.sub(t, F(0, -3), .6, 0); break; }
   }
 }
@@ -833,7 +865,7 @@ function stomp() {
     for (let m = 1; m <= r.k; m++) { fl[r.at(m)] = 1; awaken(pid[r.at(m)], true); }
   }
   ripples.push({x: P.x + .5, y: P.y + .5, t0: performance.now(), speed: 12, max: 5});
-  voice('stomp'); toast('Stomp');
+  voice('stomp'); shake(240, .08); toast('Stomp');
 }
 function glowPulse() {
   const now = performance.now();
@@ -916,7 +948,7 @@ function digest() {
     burst(bx + .5, by + .5, gold ? rgb[13] : rgb[12], gold ? 16 : 4, gold ? 5 : 1.5);
     if (gold) toast('Oh. That one is golden');
     const g = ents.find(e => e.kind === 'evil');
-    if (g && dist(g.x, g.y, bx, by) < 4) { g.fear = performance.now() + 9000; toast('The gloom is disgusted and leaves'); }
+    if (g && dist(g.x, g.y, bx, by) < 4) { g.fear = performance.now() + 9000; voice('flee'); toast('The gloom is disgusted and leaves'); }
     updateSing();
   } else if (steps % 14 === 0 && belly > 0) { belly--; renderBelly(); }
 }
@@ -1001,7 +1033,7 @@ function tend() {
   if (i < 0) {
     const e = ents.find(e => !e.off && Math.abs(wdx(e.x, P.x)) + Math.abs(wdy(e.y, P.y)) <= 1);
     if (e) { meet(e, true); return; }
-    toast('Nothing here to tend'); return;
+    toast('Nothing here to tend', 'nope'); return;
   }
   const t = typ[i], p = patches[pid[i]], [x, y] = near(i), now = performance.now(), pan = panOf(i);
   awaken(pid[i], true);
@@ -1067,12 +1099,12 @@ function addInv(t, c, g) {
 function cut() {
   if (P.hidden) return;
   lastInput = performance.now();
-  if (mode === 3) { toast('Painting: every fill is already yours'); return; }
+  if (mode === 3) { toast('Painting: every fill is already yours', 'nope'); return; }
   const i = target();
-  if (i < 0) { toast('Stand on or face a patch to take a cutting'); return; }
+  if (i < 0) { toast('Stand on or face a patch to take a cutting', 'nope'); return; }
   const t = typ[i];
-  if (t === T.GIFT) { toast('It is a present. Step on it'); return; }
-  if (t === T.KNOT || t === T.DROP || t === T.MAW) { toast(t === T.MAW ? 'It would bite' : t === T.DROP ? 'No thank you' : 'Gates cannot be cut'); return; }
+  if (t === T.GIFT) { toast('It is a present. Step on it', 'nope'); return; }
+  if (t === T.KNOT || t === T.DROP || t === T.MAW) { toast(t === T.MAW ? 'It would bite' : t === T.DROP ? 'No thank you' : 'Gates cannot be cut', 'nope'); return; }
   addInv(t === T.SPROUT ? T.PETAL : t, col[i], t === T.GRAFT && gA[i] ? {a: gA[i], b: gB[i], c2: gC[i]} : null); fl[i] = 1; awaken(pid[i], true);
   burstAt(i, rgb[col[i]], 6, 2);
   oneShot(T.DOT, 6, .5, panOf(i), 1);
@@ -1081,10 +1113,10 @@ function cut() {
 function plant() {
   if (P.hidden) return;
   lastInput = performance.now();
-  if (sel < 0 || !inv[sel]) { toast('Take a cutting first: press E on a patch'); return; }
+  if (sel < 0 || !inv[sel]) { toast('Take a cutting first: press E on a patch', 'nope'); return; }
   let [fx, fy] = facing();
   if (typ[I(fx, fy)]) { fx = P.x; fy = P.y; }
-  if (typ[I(fx, fy)]) { toast('Plant on empty ground'); return; }
+  if (typ[I(fx, fy)]) { toast('Plant on empty ground', 'nope'); return; }
   const it = inv[sel];
   if (mode !== 3) { inv.splice(sel, 1); sel = inv.length - 1; }
   renderInv();
@@ -1135,9 +1167,9 @@ function meet(e, asked) {
     toast('The hermit took your ' + TY[give.t].name.toLowerCase() + ' and gave you a ' + TY[t].name.toLowerCase());
   } else if (e.kind === 'evil') {
     if (now < e.sated || now < e.fear) return;
-    if (V.on && dark < .5) { e.sated = now + 4000; toast('The gloom is weak in daylight'); return; }
+    if (V.on && dark < .5) { e.sated = now + 4000; voice('flee'); toast('The gloom is weak in daylight'); return; }
     e.sated = now + 9000;
-    voice('gloom');
+    voice('gloom'); shake(520, .16);
     if (V.on && !V.over) { if (V.light <= 0) { vigilOver('caught'); return; } V.light--; renderVigil(); }
     if (!P.starOn) P.starUntil = 0;
     const n = inv.length;
@@ -1176,8 +1208,9 @@ function entStep(e, now) {
     if ((mx || my) && !TY[typ[i]]?.solid && !topT[i] && typ[i] !== T.MAW && !(e.kind === 'evil' && P.kind === 1 && I(P.x, P.y) === i) && !(e.kind === 'evil' && V.on && warded(nx, ny) && !warded(e.x, e.y))) {
       e.from = [e.x, e.y]; e.x = nx; e.y = ny; e.t0 = now;
       const p = patches[pid[i]];
-      if (e.kind === 'good' && p && !p.awake && Math.random() < .35) { awaken(p.id, true); fl[i] = 1; }
-      if (e.kind === 'neutral' && typ[i] === T.SPECK) clearCell(i);
+      const ePan = wdx(nx, P.x) / 12, near_ = dist(nx, ny, P.x, P.y) < 12;
+      if (e.kind === 'good' && p && !p.awake && Math.random() < .35) { awaken(p.id, true); fl[i] = 1; if (near_) oneShot(p.type, p.deg + 4, .3, ePan); }
+      if (e.kind === 'neutral' && typ[i] === T.SPECK) { clearCell(i); if (near_) voice('nibble', ePan); }
       if (e.kind === 'evil' && p && p.awake && p.type !== T.DROP && !day && Math.random() < (V.on ? Math.min(.6, .3 + V.night * .06) : .3)) {
         if (V.on && p.type === T.GRAFT && !p.scar) { p.scar = true; for (const j of p.cells) wob.set(j, now + 400); voice('stubborn', -pdx / 10); break; }   // hybrids shrug off the first pass
         p.awake = false; p.scar = false; for (const j of p.cells) fl[j] = 0; updateSing();
@@ -1201,12 +1234,13 @@ function renderInv() {
     const x = c.getContext('2d'); x.scale(d, d);
     if (it.t === T.GRAFT && it.a) drawGraft(x, it.a, it.b, rgb[it.c], rgb[it.c2], 8, 8, 18, 1, 0, 0, 0, true);
     else glyph(x, it.t, 8, 8, 18, rgb[it.c], it.t === T.STRIPE ? 4 : it.t === T.TRI ? 0 : 0, 1, 0, 0);
-    c.onclick = () => { sel = n; renderInv(); };
+    c.onclick = () => { sel = n; renderInv(); selCue(); };
     box.append(c);
   });
   $('trayname').textContent = sel >= 0 && inv[sel] ? (inv[sel].a ? graftName(inv[sel].a, inv[sel].b) : TY[inv[sel].t].name) + (mode === 3 ? '' : ' cutting') + (P.brush ? ' · brush' : '') : '';
   const s = box.children[sel]; if (s) s.scrollIntoView({block: 'nearest', inline: 'nearest'});
 }
+function selCue() { const it = inv[sel]; if (it) oneShot(it.t === T.GRAFT && it.a ? it.a : it.t, 4, .4, 0); }
 function renderBelly() {
   const b = $('bdots');
   if (!b.children.length) for (let k = 0; k < 12; k++) b.append(document.createElement('i'));
@@ -1216,8 +1250,10 @@ function renderBelly() {
   $('extra').textContent = [stars ? stars + (stars === 1 ? ' star' : ' stars') : '', hybrids.size ? hybrids.size + (hybrids.size === 1 ? ' hybrid' : ' hybrids') : '',
     blooms ? blooms + (blooms === 1 ? ' nightbloom' : ' nightblooms') : '', P.crown ? 'crowned' : ''].filter(Boolean).join(' · ');
 }
+let singK = 0;
 function updateSing() {
   const live = patches.filter(p => !p.dead && p.cells.size), aw = live.filter(p => p.awake).length;
+  singK = live.length ? aw / live.length : 0;
   $('singt').textContent = aw + (innerWidth <= 560 ? '/' : ' of ') + live.length + ' singing' + (mode === 1 ? ' · ' + Math.round(aw / Math.max(1, live.length) * 100) + '%' : '');
   if (mode === 1 && !questDone && live.length && aw === live.length) {
     questDone = true;
@@ -1389,18 +1425,31 @@ function glyph(c, t, x, y, s, rgbA, r, k, f, time, i = 0, alive = true) {
   }
 }
 // a hybrid: each parent's glyph clipped to one half of the cell, the seam running either way so a patch reads as a quilt
+// a hybrid takes its look from its parents' shapes: a block frames the other inside it, two round glyphs join into a twin,
+// and a line glyph lies across a round one. It's drawn opaque on a scratch canvas, then faded as one piece, so overlaps never double the tone
+const FAM = t => [T.TILE, T.BRICK, T.MESH].includes(t) ? 0 : [T.DOT, T.RING, T.BUBBLE, T.MOON, T.PETAL, T.SHELL, T.GEM].includes(t) ? 1 : 2;
+const hyb = document.createElement('canvas'), hyx = hyb.getContext('2d');
 function drawGraft(c, a, b, ca, cb, x, y, s, k, f, time, i, alive) {
-  const slash = hash01(i * 3 + 1) < .5;
-  const tris = slash ? [[x, y, x + s, y, x, y + s], [x + s, y, x + s, y + s, x, y + s]] : [[x, y, x + s, y, x + s, y + s], [x, y, x + s, y + s, x, y + s]];
-  [[a, ca], [b, cb]].forEach(([t, cc], n) => {
-    const q = tris[n];
-    c.save(); c.beginPath(); c.moveTo(q[0], q[1]); c.lineTo(q[2], q[3]); c.lineTo(q[4], q[5]); c.closePath(); c.clip();
-    glyph(c, t, x, y, s, cc, t === T.STRIPE ? 4 : 0, k, f, time, i, alive);
-    c.restore();
-  });
-  c.save(); c.globalAlpha *= .35; c.strokeStyle = PALS[pal].bg; c.lineWidth = Math.max(1, s * .05); c.beginPath();   // the seam
-  if (slash) { c.moveTo(x + s, y); c.lineTo(x, y + s); } else { c.moveTo(x, y); c.lineTo(x + s, y + s); }
-  c.stroke(); c.restore();
+  let fa = FAM(a), fb = FAM(b);
+  if (fb < fa) { [a, b, ca, cb, fa, fb] = [b, a, cb, ca, fb, fa]; }   // a is the body: blocks, then round things, then lines
+  const R = 2, pad = s * .25, w = Math.ceil((s + pad * 2) * R);
+  if (hyb.width < w) { hyb.width = hyb.height = w; }
+  hyx.setTransform(1, 0, 0, 1, 0, 0); hyx.clearRect(0, 0, w, w); hyx.setTransform(R, 0, 0, R, pad * R, pad * R);
+  const ra = a === T.STRIPE ? 4 : 0, rb = b === T.STRIPE ? 4 : 0;
+  const put = (t, cc, r, q, dx, dy) => glyph(hyx, t, s * (1 - q) / 2 + dx * s, s * (1 - q) / 2 + dy * s, s * q, cc, r, k, f, time, i, alive);
+  if (fa === 0) {   // nest: the block is the frame, the other sits inset in a cleared window
+    put(a, ca, ra, 1, 0, 0);
+    hyx.globalCompositeOperation = 'destination-out'; hyx.beginPath(); hyx.arc(s / 2, s / 2, s * .33, 0, 6.283); hyx.fill(); hyx.globalCompositeOperation = 'source-over';
+    put(b, cb, rb, .52, 0, 0);
+  } else if (fa === 1 && fb === 1) {   // join: two round glyphs fused side by side, or on the diagonal
+    const d = hash01(i * 3 + 1) < .5 ? [.17, 0] : [.13, .13];
+    put(a, ca, ra, .68, -d[0], -d[1]); put(b, cb, rb, .68, d[0], d[1]);
+  } else {   // overlay: the line glyph crosses the body, with a thin cut so the two read apart
+    put(a, ca, ra, fa === 2 ? .9 : 1, 0, 0);
+    hyx.globalCompositeOperation = 'destination-out'; for (const [dx, dy] of N8) put(b, '#000', rb, .92, dx * .045, dy * .045); hyx.globalCompositeOperation = 'source-over';
+    put(b, cb, rb, .92, 0, 0);
+  }
+  c.drawImage(hyb, 0, 0, w, w, x - pad, y - pad, s + pad * 2, s + pad * 2);
 }
 // the main character, also used in the logo
 function mixHex(a, b, k) { const A = hexRgb(a), B = hexRgb(b); return 'rgb(' + A.map((v, n) => Math.round(v + (B[n] - v) * k)).join(',') + ')'; }
@@ -1521,7 +1570,8 @@ function drawDrift(c, px, py, s, time, o) {
   if (o.crown) glyph(c, T.STAR, px - s * .25, py - s * .95, s * .5, rgb[13], 0, 1, .3, time, 0, true);
   if (holiday) { c.fillStyle = '#d7263d'; c.fillRect(px - s * .17, py - s * .04, s * .34, s * .08); c.fillRect(px + s * .08, py - s * .02, s * .07, s * .24); c.fillStyle = '#fbf6ee'; for (const sd of [-1, 1]) { c.beginPath(); c.arc(px + sd * s * .17, py - s * .26, s * .08, 0, 6.283); c.fill(); } }
 }
-const cv = $('cv'), cx = cv.getContext('2d');
+const cv = $('cv'), cx0 = cv.getContext('2d');
+let cx = cx0;   // the shadow pass points this at its own canvas
 let cw = 0, ch = 0, dpr = 1;
 function resize() {
   dpr = Math.min(2, devicePixelRatio || 1);
@@ -1530,42 +1580,140 @@ function resize() {
 }
 addEventListener('resize', resize);
 let cellPx = 20, viewX = 0, viewY = 0;
+// ---- shadow and light. The glyphs also draw small into their own canvas to cast a soft shadow; dusk and night are a low-res
+// lightmap that the lantern, the glowing glyphs, whatever is singing and the fireflies punch holes in, then coloured light goes back on top
+const shc = document.createElement('canvas'), shx = shc.getContext('2d');
+const lm = document.createElement('canvas'), lx = lm.getContext('2d');
+const LQ = 4;   // css pixels per lightmap pixel
+const SPR = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(255,255,255,.7)'); r.addColorStop(.7, 'rgba(255,255,255,.2)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); return c;
+})();
+const tints = new Map();
+function tint(c) {   // the soft round light in one colour, cached
+  const key = c.map(v => v | 0).join();
+  let t = tints.get(key);
+  if (!t) { t = document.createElement('canvas'); t.width = t.height = 64; const g = t.getContext('2d'); g.drawImage(SPR, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgb(' + key + ')'; g.fillRect(0, 0, 64, 64); tints.set(key, t); }
+  return t;
+}
+let grainPal = -1, grainK = '', gradeK = '';
+function makeGrain() {   // paper and soil, laid over the canvas on its own layer: a seamless tile of faint specks, fibres and damp blotches in the ink colour
+  const S = 192, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), ink = hexRgb(PALS[pal].ink), light = pal === 2;
+  let sd = 7; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 14; k++) {
+    const x = r() * S, y = r() * S, w = 40 + r() * 60;
+    g.globalAlpha = light ? .05 : .035;
+    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) g.drawImage(tint(ink), x + ox - w / 2, y + oy - w / 2, w, w);
+  }
+  g.globalAlpha = 1;
+  for (let k = 0; k < 2600; k++) { g.fillStyle = 'rgba(' + ink.join() + ',' + (r() * (light ? .08 : .05)).toFixed(3) + ')'; g.fillRect(r() * S, r() * S, 1, 1); }
+  g.lineWidth = .7;
+  for (let k = 0; k < 90; k++) { g.strokeStyle = 'rgba(' + ink.join() + ',' + (r() * (light ? .06 : .035)).toFixed(3) + ')'; const x = r() * S, y = r() * S, a = r() * 6.283, l = 2 + r() * 6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  $('grain').style.backgroundImage = 'url(' + c.toDataURL() + ')'; grainPal = pal;
+}
+// colour grade through the day: gold at dawn, neutral by day, pink-violet at dusk, deep blue at night
+const GRADE = {night: [46, 64, 160, .26], dawn: [255, 168, 88, .24], day: [255, 255, 255, 0], dusk: [222, 98, 170, .26]};
+const GKEYS = [[0, 'night'], [.17, 'night'], [.24, 'dawn'], [.3, 'dawn'], [.36, 'day'], [.66, 'day'], [.72, 'dusk'], [.78, 'dusk'], [.84, 'night'], [1, 'night']];
+function gradeAt() {
+  if (mode === 2) return GRADE.night;
+  for (let k = 1; k < GKEYS.length; k++) if (dayP <= GKEYS[k][0]) {
+    const [a0, n0] = GKEYS[k - 1], [a1, n1] = GKEYS[k], u = (dayP - a0) / (a1 - a0), A0 = GRADE[n0], A1 = GRADE[n1];
+    return A0.map((v, n) => v + (A1[n] - v) * u);
+  }
+  return GRADE.night;
+}
+function nightK() { if (mode === 2) return 1; return dayP < .5 ? 1 - sstep(.2, .26, dayP) : sstep(.74, .8, dayP); }
+// the air: a breeze now and then, pollen by day, mist at dawn, rings where rain lands on the pools
+const SWAYS = new Set([T.CROSS, T.PETAL, T.SPROUT, T.STRIPE, T.NIGHT, T.DOT, T.GRAFT, T.SPECK]);
+let breeze = null, breezeT = performance.now() + 22000, airX = 0, airY = 0;
+const rings = [];
+const winWrap = (v, c, span) => c - span / 2 + ((((v - (c - span / 2)) % span) + span) % span);   // keep a world-anchored thing inside a window around the camera
+function breezeTick(now, dt) {
+  if (!breeze && now > breezeT && !sleeping && mode !== 2) { breeze = {t0: now, dur: 4200, dir: Math.random() < .5 ? -1 : 1}; voice('breeze', -breeze.dir * .6); }
+  if (breeze && now > breeze.t0 + breeze.dur) { breeze = null; breezeT = now + 18000 + Math.random() * 26000; }
+  const gust = wind && now < wind.until ? D[wind.d] : null;
+  airX += dt * (gust ? gust[0] * 4 : .25 + (breeze ? breeze.dir * 1.6 : 0)); airY += dt * (gust ? gust[1] * 4 : -.12);
+}
+function swayAt(x, y, time, now) {
+  let a = Math.sin(time * 1.3 + x * .37 + y * .21) * .05;
+  if (breeze) { const u = (now - breeze.t0) / breeze.dur, f = cam.x - 24 * breeze.dir + 48 * breeze.dir * u, d = x - f; a += Math.exp(-d * d / 16) * .32 * breeze.dir; }
+  if (wind && now < wind.until) { const dx = D[wind.d][0], e = Math.max(0, Math.min(1, (wind.until - now) / 1500, (now - wind.until + 9000) / 1500)); a += (dx || (x % 2 ? .5 : -.5)) * e * (.28 + .14 * Math.sin(time * 4 + x * .5 + y * .3)); }
+  return a;
+}
+const easeBack = u => { const c1 = 1.70158, v = u - 1; return Math.max(.001, 1 + (c1 + 1) * v * v * v + c1 * v * v); };
+const lerp3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+function buildIn(t) {   // the garden grows in from where you stand: behind the wake card on load, and for each new garden
+  for (let i = 0; i < N; i++) if (typ[i]) bornAt[i] = t + 120 + dist(i % W, (i / W) | 0, P.x, P.y) * 38 + hash01(i * 5 + 3) * 180;
+}
 function draw(now) {
   const time = now / 1000, Pl = PALS[pal], ink = Pl.ink, night = isNight();
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const base = Math.max(16, Math.min(34, Math.round(Math.min(cw, ch) / 24)));
-  const s = cellPx = base * cam.zoom;
+  const s = cellPx = base * cam.zoom * cam.az;
   cx.fillStyle = Pl.bg; cx.fillRect(0, 0, cw, ch);
   viewX = cam.x; viewY = cam.y;
-  const shk = now < shakeUntil ? s * .22 * (shakeUntil - now) / 2600 : 0;
+  const shk = now < shakeUntil ? s * shakeAmp * (shakeUntil - now) / shakeDur : 0;
   const ox = cw / 2 - viewX * s + (Math.random() - .5) * shk, oy = ch / 2 - viewY * s + (Math.random() - .5) * shk;
   const x0 = Math.floor(-ox / s), x1 = Math.ceil((cw - ox) / s), y0 = Math.floor(-oy / s), y1 = Math.ceil((ch - oy) / s);
+  // the ground: grain that moves with the world, then the grid dots
+  if (grainPal !== pal) makeGrain();
+  const gs = Math.round(192 * Math.max(.6, s / 26)), ge = $('grain'), gk = gs + ',' + cw + ',' + ch;
+  if (gk !== grainK) { grainK = gk; ge.style.width = (cw + gs * 2) + 'px'; ge.style.height = (ch + gs * 2) + 'px'; ge.style.backgroundSize = gs + 'px'; }
+  ge.style.transform = 'translate3d(' + ((((ox % gs) + gs) % gs) - gs).toFixed(1) + 'px,' + ((((oy % gs) + gs) % gs) - gs).toFixed(1) + 'px,0)';
   cx.fillStyle = shade(hexRgb(ink), 0, pal === 2 ? .12 : .07);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!typ[I(x, y)]) cx.fillRect(ox + x * s + s / 2 - 1, oy + y * s + s / 2 - 1, 2, 2);
-  const egg = now < eggHalf;
+  const egg = now < eggHalf, water = [];
+  const barPh = A.on && A.ctx ? (A.ctx.currentTime / (spb() * 16)) % 1 : (time / 3.3) % 1;
   const cell = (i, x, y, a) => {
-    const t = typ[i], p = patches[pid[i]], alive = p && p.awake, f = fl[i];
+    const age = now - bornAt[i];
+    if (age < 0) return;   // not grown in yet
+    const t = typ[i], p = patches[pid[i]], alive = p && p.awake, f = fl[i], gu = age < 420 ? age / 420 : 1;
     const shut = t === T.PETAL || t === T.CROSS ? 1 - dark * .45 : t === T.NIGHT ? .38 + .62 * dark : 1;   // blooms close at dusk, nightblooms open
-    cx.globalAlpha = a * (alive ? 1 : .58);
-    const k = js[i] * shut * (1 + f * .22) * (alive ? 1 + Math.sin(time * 2 + p.id) * .02 : 1);
+    cx.globalAlpha = a * (alive ? 1 : .58) * Math.min(1, gu * 2.5);
+    // awake patches breathe twice a bar, and swell when their own note sounds
+    const k = js[i] * shut * (1 + f * .22) * (alive ? 1 + Math.sin(barPh * 12.566 + p.deg) * .025 + (p.pulse || 0) * .07 : 1);
     const gold = p && p.gold > now;
     const X = ox + x * s, Y = oy + y * s, an = alive && !egg && (buddy(i, x, y) || glowing(x, y, now)), shake = (wob.get(i) || 0) > now;
+    const sw = SWAYS.has(t) && !egg ? swayAt(x, y, time, now) : 0, xf = an || shake || sw || gu < 1;
     let ff = f;
-    if (an || shake) {
+    if (xf) {
       cx.save(); cx.translate(X + s / 2, Y + s / 2);
+      if (gu < 1) { const e = easeBack(gu); cx.rotate((1 - gu) * -.9); cx.scale(e, e); }   // new growth unfurls
+      if (sw) { cx.translate(0, s * .45); cx.rotate(sw); cx.translate(0, -s * .45); }   // plants lean from the base
       if (shake) cx.translate((Math.random() - .5) * s * .18, (Math.random() - .5) * s * .06);
       if (an) { animXf(t, i, x, y, time, s); if (t === T.TILE) ff = Math.max(f, .7 * (Math.sin(time * 3 - x * .6 - y * .3) * .5 + .5)); }
       cx.translate(-X - s / 2, -Y - s / 2);
     }
     if (egg) glyph(cx, T.HALF, X, Y, s, rgb[col[i]], (x + y + Math.floor(time * 4)) % 4, k, f, time, i, true);
-    else if (t === T.GRAFT && gA[i]) drawGraft(cx, gA[i], gB[i], rgb[col[i]], rgb[gC[i]], X, Y, s, k, ff, time, i, alive);
+    else if (t === T.GRAFT && gA[i]) {
+      // a living hybrid slowly trades colour across its seam
+      const m = alive ? .3 * (1 + Math.sin(time * .55 + i * .37)) : 0, ca = rgb[col[i]], cb = rgb[gC[i]];
+      drawGraft(cx, gA[i], gB[i], m ? lerp3(ca, cb, m) : ca, m ? lerp3(cb, ca, m) : cb, X, Y, s, k, ff, time, i, alive);
+    }
     else glyph(cx, t, X, Y, s, gold ? rgb[13] : rgb[col[i]], rot[i], k, gold ? Math.max(ff, .5 + .5 * Math.sin(time * 5 + x * .7 + y * .4)) : ff, time, i, t === T.STRIPE ? an : alive);
+    if ((t === T.TILE || t === T.BRICK) && !egg) {   // a raised edge: lit along the top, shaded along the bottom
+      const e = Math.max(1, s * .05);
+      cx.fillStyle = 'rgba(255,255,255,' + (pal === 2 ? .38 : .17) + ')'; cx.fillRect(X + s * .08, Y + s * .07, s * .84, e);
+      cx.fillStyle = 'rgba(0,0,0,' + (pal === 2 ? .18 : .3) + ')'; cx.fillRect(X + s * .08, Y + s * .93 - e, s * .84, e);
+    }
     if (ov[i] && !egg) glyph(cx, T.CROSS, X + s * .08, Y - s * .06, s, rgb[ovc[i]], 0, .8, f, time, i, alive);
-    if (an || shake) cx.restore();
+    if (xf) cx.restore();
     if (holiday && (t === T.BRICK || t === T.TILE || t === T.MESH || t === T.KNOT) && !topT[i]) { cx.fillStyle = 'rgba(251,246,238,.92)'; cx.beginPath(); cx.roundRect(X + s * .04, Y - s * .02, s * .92, s * .17, s * .08); cx.fill(); }
     if (topT[i]) drawTop(i, X, Y, s, time, a);
   };
+  // the glyphs' shadow: drawn first into a third-size canvas (which softens it), blacked out, dropped down and right
+  const sw3 = Math.ceil(cw / 3), sh3 = Math.ceil(ch / 3);
+  if (shc.width !== sw3 || shc.height !== sh3) { shc.width = sw3; shc.height = sh3; }
+  shx.setTransform(1, 0, 0, 1, 0, 0); shx.globalCompositeOperation = 'source-over'; shx.globalAlpha = 1; shx.clearRect(0, 0, sw3, sh3); shx.setTransform(1 / 3, 0, 0, 1 / 3, 0, 0);
+  cx = shx;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = I(x, y); if (typ[i]) cell(i, x, y, 1); }
+  cx = cx0; shx.setTransform(1, 0, 0, 1, 0, 0); shx.globalAlpha = 1;
+  shx.globalCompositeOperation = 'source-in'; shx.fillStyle = '#000'; shx.fillRect(0, 0, sw3, sh3);
+  cx.globalAlpha = pal === 2 ? .2 : .55; cx.drawImage(shc, s * .07, s * .12, sw3 * 3, sh3 * 3); cx.globalAlpha = 1;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = I(x, y), t = typ[i]; if (t) { cell(i, x, y, 1); if (t === T.WAVE) water.push([x, y, i]); } }
   cx.globalAlpha = 1;
   if (!artMode && !P.hidden) {
     const [fx, fy] = facing();
@@ -1590,8 +1738,7 @@ function draw(now) {
     if (P.kind === 1) drawShove(cx, px, py, s, time, ho); else if (P.kind === 2) drawDrift(cx, px, py - s * .3 + Math.sin(time * 2.5) * s * .06, s, time, ho); else drawHero(cx, px, py, s, time, ho);
     cx.globalAlpha = 1;
     if (P.brush) { cx.strokeStyle = Pl.c[2]; cx.lineWidth = 2; cx.setLineDash([4, 4]); cx.beginPath(); cx.arc(px, py, s * .62, time % 6.283, time % 6.283 + 6.283); cx.stroke(); cx.setLineDash([]); }
-    if (latch >= 0) { const [lx, ly] = near(latch); cx.strokeStyle = ink; cx.lineWidth = 2; cx.setLineDash([2, 3]); cx.strokeRect(ox + lx * s + 2, oy + ly * s + 2, s - 4, s - 4); cx.beginPath(); cx.moveTo(px, py); cx.lineTo(ox + (lx + .5) * s, oy + (ly + .5) * s); cx.stroke(); cx.setLineDash([]); }
-    if (false) { cx.strokeStyle = ink; cx.lineWidth = 2; const [fx, fy] = [P.fx - D[P.dir][0], P.fy - D[P.dir][1]]; cx.setLineDash([2, 3]); cx.beginPath(); cx.arc(ox + (fx + .5) * s, oy + (fy + .5) * s, s * .55, 0, 6.283); cx.stroke(); cx.setLineDash([]); }
+    if (latch >= 0) { const [lx_, ly_] = near(latch); cx.strokeStyle = ink; cx.lineWidth = 2; cx.setLineDash([2, 3]); cx.strokeRect(ox + lx_ * s + 2, oy + ly_ * s + 2, s - 4, s - 4); cx.beginPath(); cx.moveTo(px, py); cx.lineTo(ox + (lx_ + .5) * s, oy + (ly_ + .5) * s); cx.stroke(); cx.setLineDash([]); }
     if (sel >= 0 && inv[sel] && !sleeping) { const a = time * 1.8, r = s * .75; glyph(cx, inv[sel].t, px + Math.cos(a) * r - s * .2, py + Math.sin(a) * r - s * .2, s * .4, rgb[inv[sel].c], inv[sel].t === T.STRIPE ? 4 : 0, 1, 0, time, 0, true); }
     if (sleeping) { cx.fillStyle = ink; for (let k = 0; k < 3; k++) { const ph = (time * .5 + k / 3) % 1; cx.globalAlpha = 1 - ph; cx.font = '600 ' + Math.round(s * (.3 + ph * .3)) + 'px "Instrument Sans", sans-serif'; cx.fillText('z', px + s * (.3 + ph * .5), py - s * (.4 + ph * 1.2)); } cx.globalAlpha = 1; }
   }
@@ -1599,29 +1746,53 @@ function draw(now) {
   drawSnow(time);
   for (const q of parts) { cx.globalAlpha = Math.max(0, q.life); cx.fillStyle = Array.isArray(q.c) ? shade(q.c, .2) : q.c; const z = q.s * s; cx.fillRect(ox + q.x * s - z / 2, oy + q.y * s - z / 2, z, z); }
   cx.globalAlpha = 1;
-  const warm = warmAt(now);
-  if (warm > .01) { cx.fillStyle = 'rgba(255,128,64,' + (.11 * warm).toFixed(3) + ')'; cx.fillRect(0, 0, cw, ch); }
-  if (!night && dark > .01) {
-    const g = cx.createRadialGradient(px, gy, s * 1.5, px, gy, s * 9);
-    g.addColorStop(0, 'rgba(8,8,24,' + (.22 * dark).toFixed(3) + ')'); g.addColorStop(1, 'rgba(8,8,24,' + (.8 * dark).toFixed(3) + ')');
-    cx.fillStyle = g; cx.fillRect(0, 0, cw, ch);
-    // what is singing shows through, and the night things glow on their own
+  drawAir(ox, oy, s, time, now, water);
+  // ---- light
+  const dk = night ? .93 : .84 * dark;
+  if (dk > .01) {
+    const lw = Math.ceil(cw / LQ), lh = Math.ceil(ch / LQ), nk = night ? 1 : nightK();
+    if (lm.width !== lw || lm.height !== lh) { lm.width = lw; lm.height = lh; }
+    const dc = [26 - 20 * nk, 12 - 3 * nk, 34 - 6 * nk].map(Math.round);   // dusk's dark is violet, night's is blue-black
+    lx.setTransform(1, 0, 0, 1, 0, 0); lx.globalCompositeOperation = 'source-over'; lx.globalAlpha = 1;
+    lx.clearRect(0, 0, lw, lh); lx.fillStyle = 'rgba(' + dc.join() + ',' + dk.toFixed(3) + ')'; lx.fillRect(0, 0, lw, lh);
+    lx.globalCompositeOperation = 'destination-out'; lx.setTransform(1 / LQ, 0, 0, 1 / LQ, 0, 0);
+    const pools = [];
+    const hole = (x, y, r, a) => { if (a < .02 || x < -r || y < -r || x > cw + r || y > ch + r) return; lx.globalAlpha = Math.min(1, a); lx.drawImage(SPR, x - r, y - r, r * 2, r * 2); };
+    const pool = (x, y, r, c, a) => { if (a > .01 && x > -r && y > -r && x < cw + r && y < ch + r) pools.push([x, y, r, c, a]); };
+    const at = (wx, wy) => [ox + (P.fx + wdx(wx, P.fx) + .5) * s, oy + (P.fy + wdy(wy, P.fy) + .5) * s];
+    if (!P.hidden) {   // the lantern: in Vigil, how far it reaches is how many lights you have left
+      const vl = V.on && !V.over ? [.42, .62, .82, 1][Math.max(0, V.light)] : 1;
+      const fk = 1 + Math.sin(time * 9) * .03 + Math.sin(time * 23) * .02 + (V.on && V.light <= 0 ? Math.sin(time * 31) * .09 : 0);
+      const lr = s * (night ? 5.6 : 4.8) * vl * fk * (starlit() ? 1.35 : 1);
+      hole(px, gy, lr, 1); hole(px, gy, lr * .5, 1);
+      pool(px, gy, lr * .85, starlit() ? rgb[0] : [255, 190, 112], .22 * dk);
+    }
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = I(x, y), t = typ[i];
-      if (!t) continue;
-      if (GLOWS.has(t)) cell(i, x, y, dark * (.62 + .38 * Math.sin(time * 1.4 + i)));
-      else if (fl[i] > .25) cell(i, x, y, Math.min(1, fl[i] * 1.2) * dark);
+      if (!t || now < bornAt[i]) continue;
+      const X = ox + (x + .5) * s, Y = oy + (y + .5) * s;
+      if (!night && GLOWS.has(t)) {   // moons, stars, gems, bubbles and nightblooms light the cells around them
+        const b = .62 + .38 * Math.sin(time * 1.4 + i), nb = t === T.NIGHT;
+        hole(X, Y, s * (nb ? 2.6 : 1.9), (nb ? .95 : .62) * b);
+        if (nb || (x + y) % 2 === 0) pool(X, Y, s * (nb ? 3 : 2.4), rgb[col[i]], (nb ? .3 : .22) * b * dk);
+      }
+      if (fl[i] > .2) hole(X, Y, s * (.8 + fl[i] * .7), fl[i] * 1.1);   // what sings shows through
     }
-    cx.globalAlpha = 1;
-  }
-  if (night) {
-    const g = cx.createRadialGradient(px, gy, s * 1.2, px, gy, s * 6.5);
-    g.addColorStop(0, 'rgba(6,5,8,0)'); g.addColorStop(1, 'rgba(6,5,8,.93)');
-    cx.fillStyle = g; cx.fillRect(0, 0, cw, ch);
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = I(x, y); if (typ[i] && fl[i] > .2) cell(i, x, y, Math.min(1, fl[i] * 1.2)); }
-    cx.globalAlpha = 1;
-    for (const m of moths) { const mx = ox + m.x * s, my = oy + m.y * s, gg = cx.createRadialGradient(mx, my, 0, mx, my, s * .9); gg.addColorStop(0, 'rgba(255,236,170,.75)'); gg.addColorStop(1, 'rgba(255,236,170,0)'); cx.fillStyle = gg; cx.fillRect(mx - s, my - s, s * 2, s * 2); }
-    for (const e of ents) if (e.kind === 'good' && !e.off) { const ex = ox + (P.fx + wdx(e.fx, P.fx) + .5) * s, ey = oy + (P.fy + wdy(e.fy, P.fy) + .5) * s, gg = cx.createRadialGradient(ex, ey, 0, ex, ey, s * 3); gg.addColorStop(0, 'rgba(242,199,92,.4)'); gg.addColorStop(1, 'rgba(242,199,92,0)'); cx.fillStyle = gg; cx.fillRect(ex - s * 3, ey - s * 3, s * 6, s * 6); drawEnt(e, ox, oy, s, time); }
+    for (const p of patches) if (p.type === T.NIGHT && p.awake && !p.dead && p.cells.size) {   // a nightbloom's ward lights the ground
+      const [x, y] = at(p.cx, p.cy);
+      hole(x, y, s * (WARD + 1.6), .4); pool(x, y, s * (WARD + 1.6), [255, 226, 150], .1 * dk);
+    }
+    for (const e of ents) if (e.kind === 'good' && !e.off) { const [x, y] = at(e.fx, e.fy); hole(x, y, s * 3.2, .85); pool(x, y, s * 3, [242, 199, 92], .26 * dk); }
+    for (const m of moths) hole(ox + m.x * s, oy + m.y * s, s * .9, .5);
+    for (const f of flies) { const b = Math.max(0, Math.sin(time * 2.4 + f.ph)) ** 2, a = f.a * (.25 + .75 * b), x = ox + f.x * s, y = oy + f.y * s; hole(x, y, s * 1.3, a * .9); pool(x, y, s * 1.2, [255, 226, 140], .32 * a); }
+    if (glow && now < glow.until) { const [x, y] = at(glow.x, glow.y); hole(x, y, s * 7, .6 * Math.min(1, (glow.until - now) / 1500)); }
+    for (const m of meteors) { const k = (now - m.t0) / m.dur; if (k >= 0 && k <= 1) { const x = ox + (m.x0 + (m.x1 - m.x0) * k + .5) * s, y = oy + (m.y0 + (m.y1 - m.y0) * k + .5) * s; hole(x, y, s * 3, 1); pool(x, y, s * 3, rgb[0], .4); } }
+    if (sleigh) { const x = ox + (sleigh.x + .5) * s, y = oy + (sleigh.y + .5) * s; hole(x, y, s * 3, .8); pool(x, y, s * 2.5, [255, 210, 140], .25); }
+    lx.globalAlpha = 1; lx.globalCompositeOperation = 'source-over';
+    cx.drawImage(lm, 0, 0, lw * LQ, lh * LQ);
+    cx.globalCompositeOperation = 'lighter';
+    for (const [x, y, r, c, a] of pools) { cx.globalAlpha = Math.min(1, a); cx.drawImage(tint(c), x - r, y - r, r * 2, r * 2); }
+    cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
   }
   drawFlies(ox, oy, s, time);
   if (V.on && dark > .3) {
@@ -1632,28 +1803,79 @@ function draw(now) {
     }
     cx.setLineDash([]);
   }
+  // ---- grade, then Vigil's closing-in edges as the lights go out
+  const gr = gradeAt();
+  const gc = gr[3] > .005 ? 'rgba(' + gr.slice(0, 3).map(Math.round).join() + ',' + gr[3].toFixed(2) + ')' : 'transparent';
+  if (gc !== gradeK) { gradeK = gc; $('grade').style.background = gc; }
+  if (V.on && V.go && !V.over && V.light < 3) {
+    const lost = (3 - V.light) / 3, pulse = V.light <= 0 ? .5 + .5 * Math.sin(time * 5) : 0, a = .16 + .4 * lost + .16 * pulse;
+    const R = Math.hypot(cw, ch) / 2, g = cx.createRadialGradient(cw / 2, ch / 2, R * (.62 - .24 * lost), cw / 2, ch / 2, R);
+    g.addColorStop(0, 'rgba(14,2,10,0)'); g.addColorStop(1, 'rgba(14,2,10,' + a.toFixed(3) + ')');
+    cx.fillStyle = g; cx.fillRect(0, 0, cw, ch);
+  }
+}
+function drawAir(ox, oy, s, time, now, water) {
+  const Pl = PALS[pal], day = mode === 2 ? 0 : 1 - dark;
+  if (day > .05) {   // pollen drifting by day
+    cx.fillStyle = Pl.c[5];
+    for (let k = 0; k < 36; k++) {
+      const wx = winWrap(hash01(k + 900) * 44 + airX * (.7 + hash01(k + 40) * .6) + Math.sin(time * .6 + k) * 1.2, cam.x, 44);
+      const wy = winWrap(hash01(k + 950) * 32 + airY + Math.cos(time * .5 + k * 1.3), cam.y, 32);
+      cx.globalAlpha = day * (.2 + .4 * (.5 + .5 * Math.sin(time * 2 + k * 2.1)));
+      cx.beginPath(); cx.arc(ox + wx * s, oy + wy * s, s * (.03 + hash01(k + 77) * .04), 0, 6.283); cx.fill();
+    }
+    cx.globalAlpha = 1;
+  }
+  const mk = mode === 2 ? 0 : sstep(.17, .22, dayP) * (1 - sstep(.3, .37, dayP));
+  if (mk > .01) {   // mist pooling at dawn, thickest over water
+    const spr = tint(pal === 2 ? [255, 255, 255] : [226, 230, 244]);
+    for (let k = 0; k < 12; k++) {
+      const wx = winWrap(hash01(k + 300) * 60 + time * .18 * (k % 2 ? 1 : -.6), cam.x, 60), wy = winWrap(hash01(k + 330) * 44, cam.y, 44), r = s * (4 + hash01(k + 360) * 4);
+      cx.globalAlpha = .17 * mk; cx.drawImage(spr, ox + wx * s - r * 1.6, oy + wy * s - r * .6, r * 3.2, r * 1.2);
+    }
+    for (const [x, y] of water) { cx.globalAlpha = .22 * mk; cx.drawImage(spr, ox + (x + .5) * s - s * 1.8, oy + (y + .5) * s - s * .9 + Math.sin(time * .8 + x) * s * .1, s * 3.6, s * 1.8); }
+    cx.globalAlpha = 1;
+  }
+  if (now < rainUntil && water.length && rings.length < 140) {   // raindrops landing on the pools
+    for (let k = 0; k < Math.min(5, 1 + water.length / 40); k++) if (Math.random() < .55) { const [x, y] = water[Math.random() * water.length | 0]; rings.push({x: x + .2 + Math.random() * .6, y: y + .2 + Math.random() * .6, t0: now}); }
+  }
+  if (rings.length) {
+    cx.strokeStyle = shade(rgb[8], .75, 1); cx.lineWidth = 1;
+    for (let k = rings.length - 1; k >= 0; k--) {
+      const r = rings[k], u = (now - r.t0) / 750;
+      if (u >= 1) { rings.splice(k, 1); continue; }
+      const x = ox + (P.fx + wdx(r.x, P.fx)) * s, y = oy + (P.fy + wdy(r.y, P.fy)) * s;
+      cx.globalAlpha = (1 - u) * .75; cx.beginPath(); cx.ellipse(x, y, s * (.06 + u * .42), s * (.04 + u * .26), 0, 0, 6.283); cx.stroke();
+    }
+    cx.globalAlpha = 1;
+  }
 }
 
 // ================= one-off events: the garden surprises you now and then
-let nextEvent = performance.now() + 35000, shakeUntil = 0, rainUntil = 0, wind = null, whale = null, lastEvent = '';
+let nextEvent = performance.now() + 35000, shakeUntil = 0, shakeAmp = .22, shakeDur = 2600, rainUntil = 0, wind = null, whale = null, lastEvent = '';
 const meteors = [], marchers = [];
 const EVENTS = ['meteor', 'quake', 'rain', 'whale', 'parade', 'gold', 'gust'];
 let sleigh = null;
+function shake(ms, amp) {
+  const now = performance.now(), left = now < shakeUntil ? shakeAmp * (shakeUntil - now) / shakeDur : 0;
+  if (amp < left) return;
+  shakeUntil = now + ms; shakeDur = ms; shakeAmp = amp;
+}
 function emptyNear(r) {
   for (let g = 0; g < 80; g++) { const x = P.x + Math.round((Math.random() - .5) * r * 2), y = P.y + Math.round((Math.random() - .5) * r * 2); if (!typ[I(x, y)] && !(x === P.x && y === P.y)) return [x, y]; }
   return null;
 }
 function startEvent(kind) {
   const now = performance.now();
-  lastEvent = kind;
+  lastEvent = kind; ensureSound('glow');
   if (kind === 'meteor') {
     for (let k = 0; k < 7; k++) {
       const tgt = emptyNear(11); if (!tgt) continue;
       meteors.push({x1: tgt[0], y1: tgt[1], x0: tgt[0] - 9 - Math.random() * 6, y0: tgt[1] - 12 - Math.random() * 6, t0: now + k * 650 + Math.random() * 300, dur: 900});
     }
-    toast('A meteor shower');
+    voice('whoosh'); toast('A meteor shower');
   } else if (kind === 'quake') {
-    shakeUntil = now + 2600; voice('rumble');
+    shake(2600, .22); voice('rumble');
     let n = 0;
     for (let g = 0; g < 400 && n < 60; g++) {
       const x = P.x + Math.round((Math.random() - .5) * 30), y = P.y + Math.round((Math.random() - .5) * 22), i = I(x, y);
@@ -1674,7 +1896,7 @@ function startEvent(kind) {
     const y = P.y + (Math.random() < .5 ? -3 : 3), x0 = P.x - 22;
     const kinds = [T.DOT, T.RING, T.PETAL, T.HALF, T.STAR, T.GEM, T.TILE];
     for (let k = 0; k < 7; k++) marchers.push({x: x0 - k * 1.4, y, t: kinds[k], c: [0, 1, 2, 4, 5, 7, 8][k], n: k});
-    toast('A parade is coming through');
+    voice('parade'); toast('A parade is coming through');
   } else if (kind === 'gold') {
     const cand = patches.filter(p => !p.dead && p.cells.size > 3 && p.type !== T.KNOT && p.type !== T.MAW && dist(p.cx, p.cy, P.x, P.y) < 14);
     if (!cand.length) return startEvent('meteor');
@@ -1705,7 +1927,7 @@ function eventTick(now, dt) {
     const i = I(m.x1, m.y1);
     ripples.push({x: m.x1 + .5, y: m.y1 + .5, t0: now, speed: 12, max: 6});
     burst(m.x1 + .5, m.y1 + .5, rgb[0], 16, 6);
-    voice('boom', wdx(m.x1, P.x) / 10);
+    voice('boom', wdx(m.x1, P.x) / 10); if (dist(m.x1, m.y1, P.x, P.y) < 9) shake(260, .07);
     if (!typ[i]) { const p = newPatch(T.STAR, Math.random() < .5 ? 0 : 5); p.awake = true; setCell(i, T.STAR, p.color, p); meta(p); fl[i] = 1; updateSing(); }
   }
   if (now < rainUntil && now - (eventTick.r || 0) > 260) {
@@ -1813,8 +2035,9 @@ function drawEvents(ox, oy, s, now, time) {
     cx.beginPath(); cx.ellipse(x + s, y + s * 2.5, s * 6.5, s * 2.2, 0, 0, 6.283); cx.fill();
     cx.globalAlpha = .2; cx.fillStyle = PALS[pal].c[8];
     cx.translate(x, y); if (whale.v < 0) cx.scale(-1, 1);
-    cx.beginPath(); cx.ellipse(0, 0, s * 6, s * 2.3, 0, 0, 6.283); cx.fill();
-    cx.beginPath(); cx.moveTo(-s * 5.5, 0); cx.lineTo(-s * 8.5, -s * 1.8 + sw * s * .6); cx.lineTo(-s * 8, 0); cx.lineTo(-s * 8.5, s * 1.8 + sw * s * .6); cx.closePath(); cx.fill();
+    // body and tail in one path, both wound the same way, filled once: no darker seam where they overlap
+    cx.beginPath(); cx.ellipse(0, 0, s * 6, s * 2.3, 0, 0, 6.283);
+    cx.moveTo(-s * 5.5, 0); cx.lineTo(-s * 8.5, s * 1.8 + sw * s * .6); cx.lineTo(-s * 8, 0); cx.lineTo(-s * 8.5, -s * 1.8 + sw * s * .6); cx.closePath(); cx.fill();
     cx.globalAlpha = .35; cx.fillStyle = PALS[pal].ink;
     cx.beginPath(); cx.arc(s * 4, -s * .6, s * .25, 0, 6.283); cx.fill();
     cx.globalAlpha = .12; for (let k = 0; k < 5; k++) cx.fillRect(s * (1.5 - k * .9), s * .8, s * .4, s * 1.1);
@@ -1872,7 +2095,6 @@ const dayPh = () => dayP;
 const dayLen = () => mode === 4 ? DAY / 2 : DAY;   // Vigil runs three-minute days
 const sstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 function darkAt(now) { if (mode === 2) return 1; const ph = dayPh(now); return ph < .5 ? 1 - sstep(.2, .3, ph) : sstep(.7, .8, ph); }
-function warmAt(now) { if (mode === 2) return 0; const ph = dayPh(now); return Math.max(0, 1 - Math.abs(ph - .25) / .07, 1 - Math.abs(ph - .75) / .07); }
 const DAY_SAY = {dawn: 'Dawn. The fireflies drift home', day: 'Morning. The blooms open again', dusk: 'Dusk. The blooms are closing and the moons wake up', night: 'Night. Fireflies are out. Follow them'};
 function pickHideout() {
   for (let n = 0; n < 80; n++) {
@@ -1888,7 +2110,11 @@ function dayTick(now, dt) {
   dark = darkAt(now);
   const ph = dayPh(now), name = ph < .2 || ph >= .8 ? 'night' : ph < .3 ? 'dawn' : ph < .7 ? 'day' : 'dusk';
   if (name !== dayName) {
-    if (dayName && mode !== 2 && !artMode) { toast(V.on ? vigilTurn(name) : DAY_SAY[name]); voice(name === 'night' || name === 'dusk' ? 'hush' : 'glow'); }
+    if (dayName && mode !== 2 && !artMode) { toast(V.on ? vigilTurn(name) : DAY_SAY[name]); voice(name === 'night' || name === 'dusk' ? 'hush' : name === 'dawn' ? 'dawn' : 'glow'); }
+    if (dayName && name === 'dusk' && mode !== 2 && Math.random() < .45) {   // some dusks bring rain
+      rainUntil = Math.max(rainUntil, now + 22000);
+      setTimeout(() => { voice('drizzle'); if (!artMode) toast('Rain at dusk. The pools are filling'); }, 2600);
+    }
     dayName = name;
   }
   const out = dark > .55;
@@ -1909,6 +2135,7 @@ function dayTick(now, dt) {
     const a = Math.random() * 6.283, r = 3 + Math.random() * 8;
     flies.push({x: P.fx + .5 + Math.cos(a) * r, y: P.fy + .5 + Math.sin(a) * r, vx: 0, vy: 0, tx: 0, ty: 0, re: 0, u: .1 + Math.random() * .9, guide: Math.random() < .65, ph: Math.random() * 6.283, a: 0, out: false});
   }
+  if (flies.length > 3 && Math.random() < dt * .5) voice('twinkle', (Math.random() - .5) * 1.2);
   if (flies.length > want && Math.random() < dt * 4) { const f = flies.find(f => !f.out); if (f) f.out = true; }
   for (let k = flies.length - 1; k >= 0; k--) {
     const f = flies[k];
@@ -1969,7 +2196,7 @@ function startVigil() {
   for (const p of live) p.awake = rnd() < .4 && p.type !== T.KNOT;
   ents = ents.filter(e => !e.extra);
   Object.assign(V, {on: true, go: false, over: false, night: 0, survived: 0, light: 3, low: 0, peak: 0, lit: 0});
-  dayP = .27; dayName = ''; hideout = null; flies.length = 0;
+  dayP = .27; dayName = ''; hideout = null; flies.length = 0; buildIn(performance.now() + 200);
   document.body.classList.add('vigil');
   updateSing(); renderVigil();
   const best = vigilBest();
@@ -1980,11 +2207,11 @@ function endVigil() {
   V.on = false; V.over = false;
   document.body.classList.remove('vigil'); $('vcard').classList.remove('on');
 }
-function vCard(h, body, go) { $('vh').textContent = h; $('vb').innerHTML = body; $('vgo').textContent = go; $('vcard').classList.add('on'); }
+function vCard(h, body, go) { voice('harmony'); $('vh').textContent = h; $('vb').innerHTML = body; $('vgo').textContent = go; $('vcard').classList.add('on'); }
 $('vgo').addEventListener('click', () => {
   $('vcard').classList.remove('on'); wake();
   if (V.over) { setMode(4, true); return; }
-  V.go = true; V.t0 = performance.now(); toast('Dawn. The vigil begins');
+  V.go = true; V.t0 = performance.now(); voice('dawn'); toast('Dawn. The vigil begins');
 });
 $('vback').addEventListener('click', () => { $('vcard').classList.remove('on'); wake(); setMode(0); });
 function vigilTurn(name) {
@@ -2027,7 +2254,7 @@ function vigilTick(now, dt) {
     renderVigil();
   }
   if (V.frac < .2) {
-    if (!V.low) toast('The song is failing. Wake something');
+    if (!V.low) { voice('warn'); toast('The song is failing. Wake something'); }
     V.low += dt;
     if (V.low > 10) vigilOver('silent');
   } else V.low = 0;
@@ -2036,7 +2263,7 @@ function vigilOver(why) {
   V.over = true; V.low = 0;
   const best = vigilBest(), nights = V.survived, mins = Math.round((performance.now() - V.t0) / 60000);
   if (nights > best) try { localStorage.setItem('gg-vigil-' + seedName, String(nights)); } catch (e) {}
-  voice('gloom'); for (const p of patches) if (p.awake) for (const j of p.cells) fl[j] = 0;
+  voice('gloom'); shake(900, .2); for (const p of patches) if (p.awake) for (const j of p.cells) fl[j] = 0;
   const row = (a, b) => '<dt>' + a + '</dt><dd>' + b + '</dd>';
   vCard(why === 'caught' ? 'The gloom caught you in the dark' : 'The garden fell silent',
     '<dl>' + row('Nights survived', nights) + row('Peak singing', Math.round(V.peak * 100) + '%') + row('Hybrids', hybrids.size) + row('Nightblooms', blooms) + row('Time', mins < 1 ? 'under a minute' : mins + (mins === 1 ? ' minute' : ' minutes')) + '</dl>' +
@@ -2108,7 +2335,7 @@ function krampusTick(now) {
       if (mode !== 3 && n) { inv.splice(0, n); sel = inv.length - 1; renderInv(); }
       for (let q = 0; q < 2; q++) { const d = D[(P.dir + 2) % 4], nx = P.x + d[0], ny = P.y + d[1]; if (!blocked(typ[I(nx, ny)])) { P.x = nx; P.y = ny; } }
       P.fx = P.x; P.fy = P.y; releaseLatch();
-      voice('krampus'); burst(P.x + .5, P.y + .5, '#3a2418', 16, 4);
+      voice('krampus'); shake(520, .16); burst(P.x + .5, P.y + .5, '#3a2418', 16, 4);
       toast(n && mode !== 3 ? 'A Krampus rattled its chains and took your cuttings' : 'A Krampus rattled its chains at you');
     }
   }
@@ -2308,9 +2535,13 @@ function update(now, dt) {
   }
   const wasSleeping = sleeping;
   sleeping = !artMode && now - lastInput > 25000;
-  if (sleeping && !wasSleeping) toast('Zzz');
-  const tx = P.fx + .5, ty = P.fy + .5;
-  cam.x += (tx - cam.x) * Math.min(1, dt * (artMode ? 1.2 : 5)); cam.y += (ty - cam.y) * Math.min(1, dt * (artMode ? 1.2 : 5));
+  if (sleeping && !wasSleeping) { voice('yawn'); toast('Zzz'); }
+  else if (!sleeping && wasSleeping) voice('pop');
+  const lead = P.moving || held.length ? .8 : 0, tx = P.fx + .5 + D[P.dir][0] * lead, ty = P.fy + .5 + D[P.dir][1] * lead, ck = Math.min(1, dt * (artMode ? 1.2 : 3.2));
+  cam.x += (tx - cam.x) * ck; cam.y += (ty - cam.y) * ck;
+  cam.az += (1 - .13 * singK - cam.az) * Math.min(1, dt * .6);
+  for (const p of patches) if (p.pulse > .01) p.pulse *= Math.exp(-dt * 4.5); else p.pulse = 0;
+  breezeTick(now, dt);
   const awake = patches.filter(p => p.awake && !p.dead && p.cells.size && dist(p.cx, p.cy, P.x, P.y) < 22);
   for (const m of moths) {
     if (Math.hypot(m.tx - m.x, m.ty - m.y) < .6 || Math.random() < dt * .08 || Math.hypot(m.x - P.fx, m.y - P.fy) > 40) {
@@ -2393,6 +2624,7 @@ function setMode(n, quiet) {
   questDone = false;
   if (mode === 4) startVigil(); else if (prev === 4) endVigil();
   renderInv(); updateSing();
+  if (!quiet) voice('swap');
   if (!quiet && mode !== 4) toast(['Wander: no goal, just the garden', 'Quest: wake every patch before the gloom hushes them', 'Night: only what sings is lit', 'Paint: every fill is yours, the brush is on', ''][mode]);
 }
 
@@ -2404,7 +2636,7 @@ function wake() {
   lastInput = performance.now();
   if ($('wake').style.display === 'none') return;
   $('wake').style.display = 'none';
-  audioOn(true);
+  audioOn(true); voice('dawn');
   cv.focus();
 }
 addEventListener('keydown', e => {
@@ -2421,17 +2653,17 @@ addEventListener('keydown', e => {
   if (k === ' ') { e.preventDefault(); tend(); }
   else if (k === 'e' || k === 'E') cut();
   else if (k === 'q' || k === 'Q') plant();
-  else if (k === 'b' || k === 'B') { P.brush = !P.brush; brushPatch = null; renderInv(); toast(P.brush ? (sel >= 0 ? 'Brush on: walk on empty ground to paint' : 'Brush on: take a cutting to paint with') : 'Brush off'); }
-  else if (k >= '1' && k <= '9') { const n = +k - 1; if (inv[n]) { sel = n; renderInv(); } }
-  else if (k === '[' || k === ']') { if (inv.length) { sel = (sel + (k === ']' ? 1 : -1) + inv.length) % inv.length; renderInv(); } }
+  else if (k === 'b' || k === 'B') { P.brush = !P.brush; brushPatch = null; renderInv(); voice('swap'); toast(P.brush ? (sel >= 0 ? 'Brush on: walk on empty ground to paint' : 'Brush on: take a cutting to paint with') : 'Brush off'); }
+  else if (k >= '1' && k <= '9') { const n = +k - 1; if (inv[n]) { sel = n; renderInv(); selCue(); } else voice('nope'); }
+  else if (k === '[' || k === ']') { if (inv.length) { sel = (sel + (k === ']' ? 1 : -1) + inv.length) % inv.length; renderInv(); selCue(); } else voice('nope'); }
   else if (k === 'g' || k === 'G') toggleLatch();
   else if (k === 'c' || k === 'C') setKind((P.kind + 1) % 3);
   else if ((k === 'x' || k === 'X') && P.crown) { P.starOn = !P.starOn; voice(P.starOn ? 'found' : 'swap'); toast(P.starOn ? 'Star on' : 'Star off'); }
   else if (k === 'm' || k === 'M') setMode((mode + 1) % MODES.length);
   else if (k === 'p' || k === 'P') setArt(!artMode);
   else if (k === '?') toggleHelp();
-  else if (k === '+' || k === '=') cam.zoom = Math.min(2, cam.zoom * 1.15);
-  else if (k === '-' || k === '_') cam.zoom = Math.max(.45, cam.zoom / 1.15);
+  else if (k === '+' || k === '=') { cam.zoom = Math.min(2, cam.zoom * 1.15); zoomCue(); }
+  else if (k === '-' || k === '_') { cam.zoom = Math.max(.45, cam.zoom / 1.15); zoomCue(); }
   else if (k === 'Escape') { if (artMode) setArt(false); else if ($('help').classList.contains('on')) toggleHelp(); }
 });
 addEventListener('keyup', e => { const d = KEYD[e.key]; if (d !== undefined) held = held.filter(x => x !== d); });
@@ -2445,7 +2677,9 @@ cv.addEventListener('pointerdown', e => {
   if (x === P.x && y === P.y) { tend(); return; }
   tapT = [x, y];
 });
-cv.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = Math.max(.45, Math.min(2, cam.zoom * (e.deltaY > 0 ? 1 / 1.08 : 1.08))); }, {passive: false});
+let zoomT = 0;
+function zoomCue() { const now = performance.now(); if (now - zoomT > 90) { zoomT = now; voice('zoom'); } }
+cv.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = Math.max(.45, Math.min(2, cam.zoom * (e.deltaY > 0 ? 1 / 1.08 : 1.08))); zoomCue(); }, {passive: false});
 $('pad').addEventListener('contextmenu', e => e.preventDefault());
 if (matchMedia('(pointer:coarse)').matches) $('go').textContent = 'Tap to begin';
 for (const b of document.querySelectorAll('#dpad button')) {
@@ -2459,19 +2693,23 @@ for (const b of document.querySelectorAll('#acts button')) b.addEventListener('c
   if (b.dataset.a === 'grab') { toggleLatch(); return; }
   ({tend, cut, plant})[b.dataset.a]();
 });
-function toggleHelp() { const h = $('help'), on = !h.classList.contains('on'); h.classList.toggle('on', on); $('hlp').setAttribute('aria-expanded', on); }
+function toggleHelp() { const h = $('help'), on = !h.classList.contains('on'); h.classList.toggle('on', on); voice(on ? 'click' : 'tick'); $('hlp').setAttribute('aria-expanded', on); }
 $('hlp').addEventListener('click', toggleHelp);
 $('char').addEventListener('click', () => { wake(); setKind((P.kind + 1) % 3); });
-$('snd').addEventListener('click', () => { $('wake').style.display = 'none'; audioOn(!A.on); });
-$('pal').addEventListener('click', () => { setPal(pal >= 2 ? 0 : pal + 1); toast(PALS[pal].name); });
+$('snd').addEventListener('click', () => {
+  $('wake').style.display = 'none';
+  if (A.on) { voice('off'); clearTimeout(audioOn.t); audioOn.t = setTimeout(() => audioOn(false), 240); }   // a falling blip, then quiet
+  else { clearTimeout(audioOn.t); audioOn(true); voice('glow'); }
+});
+$('pal').addEventListener('click', () => { setPal(pal >= 2 ? 0 : pal + 1); voice('glow'); toast(PALS[pal].name); });   // the chord comes out in the new palette's scale
 $('mode').addEventListener('click', () => { wake(); setMode((mode + 1) % MODES.length); });
 $('art').addEventListener('click', () => { wake(); setArt(true); });
 $('artx').addEventListener('click', () => setArt(false));
 $('new').addEventListener('click', () => { location.hash = newSeed(); });
 let dotClicks = 0, dotT = 0;
-$('logo').addEventListener('click', e => { if (e.offsetX < $('logo').clientHeight * 1.05) { wake(); setHoliday(!holiday); return; } logoMulti = !logoMulti; logoDirty = true; const now = performance.now(); dotClicks = now - dotT < 600 ? dotClicks + 1 : 1; dotT = now; if (dotClicks >= 7) { dotClicks = 0; setPal(4); toast('Afterglow'); } });
+$('logo').addEventListener('click', e => { if (e.offsetX < $('logo').clientHeight * 1.05) { wake(); setHoliday(!holiday); return; } logoMulti = !logoMulti; logoDirty = true; voice(logoMulti ? 'pop' : 'tick'); const now = performance.now(); dotClicks = now - dotT < 600 ? dotClicks + 1 : 1; dotT = now; if (dotClicks >= 7) { dotClicks = 0; setPal(4); voice('found'); toast('Afterglow'); } });
 function setArt(on) {
-  artMode = on; document.body.classList.toggle('art', on);
+  artMode = on; document.body.classList.toggle('art', on); voice(on ? 'glow' : 'swap');
   if (on) toast('Art mode: the garden tends itself. Press P or Esc to leave');
   logoDirty = true;
 }
@@ -2479,6 +2717,7 @@ $('post').addEventListener('click', poster);
 $('pclose').addEventListener('click', () => $('dlg').close());
 let posterUrl = '';
 function poster() {
+  voice('shutter');
   const s = 18, m = 2 * s, c = document.createElement('canvas');
   c.width = W * s + m * 2; c.height = H * s + m * 2 + 52;
   const x = c.getContext('2d'), Pl = PALS[pal];
@@ -2540,7 +2779,7 @@ function restore(d) {
   } catch (e) { return false; }
 }
 function hashSeed() { const h = location.hash.slice(1); return /^[a-z0-9-]{3,40}$/.test(h) ? h : ''; }
-addEventListener('hashchange', () => { const s = hashSeed(); if (s && s !== seedName) { gen(s); setMode(mode, true); updateSing(); toast('A new garden: ' + s); } });
+addEventListener('hashchange', () => { const s = hashSeed(); if (s && s !== seedName) { gen(s); buildIn(performance.now() + 150); setMode(mode, true); updateSing(); voice('dawn'); toast('A new garden: ' + s); } });
 
 // ================= toolbar: per-state icons and hover descriptions
 const ICONS = {
@@ -2602,6 +2841,7 @@ function tipHide() {
   if (tip.classList.contains('on')) tipLastHide = performance.now();
   tipOn = null; tip.classList.remove('on');
 }
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('button, #sw canvas')) ensureSound('click'); }, true);
 for (const btn of $('tools').querySelectorAll('button')) {
   btn.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') tipShow(btn); });
   btn.addEventListener('pointerleave', tipHide);
@@ -2621,6 +2861,7 @@ function start(data) {
     gen(s);
     if (!hs) try { history.replaceState(null, '', '#' + s); } catch (e) {}
   }
+  buildIn(performance.now() + 250);   // grows in behind the wake card
   if (data && data.holiday) setHoliday(true, true);
   setMode(data && typeof data.mode === 'number' ? data.mode : 0, true);
   if (mode === 3) paintInv();
