@@ -532,12 +532,20 @@ const INST = {
     e.connect(lp); lp.connect(o);
     fs.forEach((f, n) => [-8, 7].forEach(dt => { const q = osc('sawtooth', f, t, e, dur * 1.25); q.detune.value = dt + n * 2; }));
   },
+  croak(t, f, g, pan) {   // a ribbit: a buzzy pulse chopped twice, through a throaty formant, pitch dipping
+    const o = out(t, pan, g * .5, .3, .1), bp = filt('bandpass', 620, 3), e = A.ctx.createGain();
+    e.gain.setValueAtTime(0, t); [[0, .1], [.12, .14]].forEach(([a, d]) => { e.gain.setValueAtTime(0, t + a); e.gain.linearRampToValueAtTime(1, t + a + .012); e.gain.exponentialRampToValueAtTime(.001, t + a + d); });
+    e.connect(bp); bp.connect(o);
+    const q = osc('square', f, t, e, .3); q.frequency.setValueAtTime(f * 1.15, t); q.frequency.exponentialRampToValueAtTime(f * .85, t + .26);
+    const ag = A.ctx.createGain(); ag.gain.value = f * .3; ag.connect(q.frequency); osc('square', 38, t, ag, .3);   // the burble
+    bp.frequency.setValueAtTime(900, t); bp.frequency.exponentialRampToValueAtTime(450, t + .26);
+  },
   blip(t, f, g, pan) { const o = out(t, pan, g * .35, .2, .1), e = A.ctx.createGain(); env(e, t, .002, .16); e.connect(o); const q = osc('sine', f, t, e, .2); q.frequency.exponentialRampToValueAtTime(f / 2, t + .14); }
 };
 const PROG = [0, 5, 3, 4], HPROG = [0, 3, 5, 4];   // the haze moves through its chords every two bars
 function chordRoot() { return hazeOn ? HPROG[(A.bar >> 1) % 4] : PROG[(A.bar >> 2) % 4]; }
 function listener() { return {x: P.fx + .5, y: P.fy + .5}; }
-function play(type, deg, g, pan, t, oct = 0) { const m = TY[type]; if (hazeOn) { INST.mist(t, freq(deg, m.oct - 1 + oct), g, pan); return; } let inst = m.inst; if (holiday && (inst === 'pluck' || inst === 'mallet' || inst === 'strum')) inst = 'glock'; INST[inst](t, freq(deg, m.oct + oct), g, pan, deg); }
+function play(type, deg, g, pan, t, oct = 0) { const m = TY[type]; if (hazeOn) { INST.mist(t, freq(deg, m.oct - 1 + oct), g * (inMusic ? 1 : 1.7), pan); return; } let inst = m.inst; if (holiday && (inst === 'pluck' || inst === 'mallet' || inst === 'strum')) inst = 'glock'; INST[inst](t, freq(deg, m.oct + oct), g, pan, deg); }
 function qTime() { if (!A.ctx) return 0; const now = A.ctx.currentTime, half = A.next - spb() / 2; return half > now + .01 ? half : A.next; }
 function oneShot(type, deg, g, pan, oct = 0) { if (!A.on || !A.ctx) return; play(type, deg + chordRoot(), g, pan, qTime(), oct); }
 function pushV(t, fn) { let k = vq.length; while (k && vq[k - 1].t > t) k--; vq.splice(k, 0, {t, fn}); }
@@ -591,7 +599,7 @@ function playStep(s, t) {
     if (e.kind === 'evil' && s === 8 && A.bar % 2) INST.growl(t, freq(root + 1, -1), g * 1.2, pan);
   }
   if (hazeOn) {
-    if (s === 0 && A.bar % 2 === 0) { const d = spb() * 32; INST.pad(t, [0, 4, 6, 8, 11].map(k => freq(root + k, -1)), 1, d); INST.sub(t, freq(root, -2), .5, 0); }
+    if (s === 0 && A.bar % 2 === 0) { hpadTune(t, .9, 1); INST.sub(t, freq(root, -2), .5, 0); }
     if (s === 8 && Math.random() < .5) INST.mist(t, freq(root + [7, 9, 11, 13][A.bar % 4], 1), .5, Math.sin(A.bar) * .6);
     if (V.on && V.low > 0 && !V.over && s % 8 === 0) INST.kick(t, 0, .9, 0);   // Vigil's heartbeat still comes through
     pushV(t, () => { beat = s; });
@@ -789,6 +797,7 @@ function tryMove(d) {
   P.lap[0] = Math.min(P.lap[0], P.x); P.lap[1] = Math.max(P.lap[1], P.x); P.lap[2] = Math.min(P.lap[2], P.y); P.lap[3] = Math.max(P.lap[3], P.y);
   if (!P.crown && P.lap[1] - P.lap[0] >= W && P.lap[3] - P.lap[2] >= H) crown();
   steps++;
+  surpriseStep(d);
   if (!t) voice(kind === 2 ? 'float' : 'step', (steps % 2 ? .12 : -.12));
   if (starlit()) {
     for (const [ax, ay] of D) { const j = I(nx + ax, ny + ay); if (typ[j]) { fl[j] = 1; awaken(pid[j], true); } }
@@ -816,6 +825,7 @@ function releaseLatch(say) {
 function voice(kind, pan = 0) {
   if (!A.on || !A.ctx) return;
   const t = A.ctx.currentTime + .02, r = chordRoot(), F = (d, o) => freq(r + d, o);
+  if (hazeOn && !HPAD_QUIET.has(kind)) hpadNudge(t);
   switch (kind) {
     case 'lumen': [0, 2, 4, 7, 9, 11].forEach((k, n) => INST.chime(t + n * .07, F(k, 1), 1.1, pan + (n - 2.5) * .12)); INST.bell(t, F(0, 0), .8, pan); break;
     case 'hermit': INST.wood(t, F(0, 0), 1.3, pan); INST.wood(t + .17, F(2, 0), 1.1, pan); INST.wood(t + .34, F(-1, 0), 1.2, pan); INST.shaker(t + .08, 0, 3, pan); break;
@@ -891,7 +901,36 @@ function voice(kind, pan = 0) {
       if (gold) { [0, 2, 4, 7, 9, 11, 14, 16].forEach((k, n) => INST.chime(t1 + .7 + n * .06, F(k, 1), .7, pan + (n - 3.5) * .1)); INST.sub(t1 + .7, F(0, -2), .8, 0); }
       break;
     }
-    case 'squish': { const o = out(t, pan, .3, .3, .1), bp = filt('bandpass', 900, 6), e = A.ctx.createGain(); env(e, t, .005, .18); e.connect(bp); bp.connect(o); noise(t, e, .2); bp.frequency.exponentialRampToValueAtTime(250, t + .16); INST.pop(t + .1, F(0, -1), .5, pan); break; }
+    case 'squish': {   // stepping in it: a fat low splorch that sinks, a sucking slurp, two little bubbles
+      const o = out(t, pan, .8, .25, .08), lp = filt('lowpass', 1100, 9), e = A.ctx.createGain(); env(e, t, .006, .3); e.connect(lp); lp.connect(o);
+      const q = osc('sawtooth', F(0, -1) * 1.3, t, e, .34); q.frequency.exponentialRampToValueAtTime(F(0, -2) * .9, t + .28); lp.frequency.exponentialRampToValueAtTime(180, t + .28);
+      const o2 = out(t, pan, .9, .2, 0), bp = filt('bandpass', 2200, 5), e2 = A.ctx.createGain(); env(e2, t, .012, .24); e2.connect(bp); bp.connect(o2); noise(t, e2, .3); bp.frequency.exponentialRampToValueAtTime(300, t + .24);
+      INST.pop(t + .22, F(4, 0), 1.1, pan); INST.pop(t + .3, F(7, 0), .7, pan - .1);
+      break;
+    }
+    case 'whirl': {   // spinning: a spiral of plucks circling the stereo field, climbing, under a whoosh
+      [0, 2, 4, 7, 9, 11, 14, 16, 18, 21].forEach((k, n) => INST.pluck(t + n * .055, F(k, 0), .8, Math.sin(n * 1.3) * .8));
+      const o = out(t, 0, .25, .6, .1), bp = filt('bandpass', 600, 3), e = A.ctx.createGain(); env(e, t, .1, .6); e.connect(bp); bp.connect(o); noise(t, e, .8); bp.frequency.exponentialRampToValueAtTime(4000, t + .6);
+      INST.bell(t + .58, F(0, 1), .7, 0);
+      break;
+    }
+    case 'fairy': for (let n = 0; n < 12; n++) INST.chime(t + n * .07, F([0, 2, 4, 6, 7, 9, 11, 13, 14, 11, 9, 7][n], 1), .5, Math.sin(n / 12 * 6.283) * .9); INST.breath(t, F(0, 0), 1.2, 0); break;
+    case 'dream': INST.breath(t, F(0, -1), 1.4, 0); [7, 4, 2, 0].forEach((k, n) => INST.glass(t + .3 + n * .5, F(k, 0), .4, (n - 1.5) * .3)); break;
+    case 'lullaby': {   // a little music box, slow and a bit sleepy
+      const m = [4, 2, 0, 2, 4, 4, 4, -1, 2, 2, 2, -1, 4, 7, 7];
+      m.forEach((k, n) => { if (k >= 0) INST.glock(t + n * .42 + (n % 2) * .03, F(k, 1), .32, Math.sin(n) * .3); });
+      break;
+    }
+    case 'frogs': INST.croak(t, F(0, -1), 1.2, pan); INST.croak(t + .35, F(4, -1), 1, pan + .3); INST.croak(t + .7, F(-3, -1), 1.3, pan - .3); break;
+    case 'duet': {   // the lumen calls in chimes, the hermit answers on wood
+      const call = [[0, 2, 4], [4, 2, 7], [7, 9, 7], [4, 2, 0]];
+      call.forEach((ph, k) => ph.forEach((d, n) => {
+        const tt = t + k * 1.1 + n * .18;
+        if (k % 2 === 0) INST.chime(tt, F(d, 0), .7, pan - .3); else INST.wood(tt, F(d, 0), 1, pan + .3);
+      }));
+      INST.bell(t + 4.5, F(0, 0), .8, pan); INST.bell(t + 4.5, F(4, 0), .5, pan);
+      break;
+    }
     case 'smoosh': {   // a thump, a wet squelch falling in pitch, a wobbly boing, and a sad little trombone
       INST.kick(t, 0, 1.6, pan);
       const o = out(t, pan, .6, .4, .15), bp = filt('bandpass', 2600, 5), e = A.ctx.createGain(); env(e, t, .004, .42); e.connect(bp); bp.connect(o); noise(t, e, .45); bp.frequency.exponentialRampToValueAtTime(160, t + .38);
@@ -954,6 +993,7 @@ function enter(i) {
   if (gp && gp.gold > now) { gp.gold = 0; belly = Math.min(12, belly + 3); addInv(T.STAR, 0); P.starUntil = now + 20000; renderBelly(); voice('found'); burstAt(i, rgb[13], 24, 6); toast('Gold. Star power, a full belly and a star cutting'); }
   const p = patches[pid[i]], deg = p ? p.deg : 2, pan = 0, soft = now - lastStep > 180;
   if (soft) lastStep = now;
+  if (hazeOn && A.ctx) hpadTune(A.ctx.currentTime, .35, .5);
   switch (t) {
     case T.DOT: if (soft) oneShot(t, deg + (i % 5), .4, pan); break;
     case T.RING: if (soft) oneShot(t, deg + 2, .32, pan); break;
@@ -970,7 +1010,7 @@ function enter(i) {
     case T.GEM: P.slide = P.dir; oneShot(t, deg + (steps % 5), .4, pan); break;
     case T.SHELL: oneShot(t, deg, .5, pan); nudgeShell(p, P.dir); break;
     case T.MAW: if (mawOpen()) swallow(i); else if (soft) { oneShot(T.MAW, 0, .35, pan); toast('Tiptoe… the maw is shut'); } break;
-    case T.DROP: if (soft) { voice('squish', 0); toast('Ew'); } break;
+    case T.DROP: voice('squish', 0); if (soft) toast('Ew'); break;
     case T.SPROUT: if (soft) oneShot(t, deg + 4, .25, pan); break;
     case T.MESH: oneShot(t, 0, .4, pan); break;
     case T.GIFT: unwrap(i); break;
@@ -1787,6 +1827,7 @@ function draw(now) {
     cx.strokeStyle = shade(hexRgb(ink), 0, .35); cx.lineWidth = 1.5; cx.setLineDash([3, 3]); cx.strokeRect(ox + fx * s + 1.5, oy + fy * s + 1.5, s - 3, s - 3); cx.setLineDash([]);
   }
   drawSplats(ox, oy, s, now);
+  drawSurprises(ox, oy, s, now, time);
   for (const e of ents) drawEnt(e, ox, oy, s, time);
   drawKrampi(ox, oy, s, time);
   for (const m of moths) {
@@ -1803,7 +1844,10 @@ function draw(now) {
     const ho = {fat, pale: belly <= 0, dir: P.dir, step: P.moving ? Math.sin(P.walk * 2) : 0, bob, sleep: sleeping, crown: P.crown, star: starlit(),
       sway: P.moving ? Math.sin(P.walk * 2 + 1) * .12 : Math.sin(time * 1.7) * .05};
     if (V.on && V.light <= 0 && !V.over) cx.globalAlpha = .45 + .55 * Math.abs(Math.sin(time * 7 + Math.sin(time * 2.3) * 3));   // one touch from the end
+    const spin = now < spinUntil ? (1 - (spinUntil - now) / 900) * 12.566 : 0;
+    if (spin) { cx.save(); cx.translate(px, py); cx.rotate(spin); cx.translate(-px, -py); }
     if (P.kind === 1) drawShove(cx, px, py, s, time, ho); else if (P.kind === 2) drawDrift(cx, px, py - s * .3 + Math.sin(time * 2.5) * s * .06, s, time, ho); else drawHero(cx, px, py, s, time, ho);
+    if (spin) cx.restore();
     cx.globalAlpha = 1;
     if (P.brush) { cx.strokeStyle = Pl.c[2]; cx.lineWidth = 2; cx.setLineDash([4, 4]); cx.beginPath(); cx.arc(px, py, s * .62, time % 6.283, time % 6.283 + 6.283); cx.stroke(); cx.setLineDash([]); }
     if (latch >= 0) { const [lx_, ly_] = near(latch); cx.strokeStyle = ink; cx.lineWidth = 2; cx.setLineDash([2, 3]); cx.strokeRect(ox + lx_ * s + 2, oy + ly_ * s + 2, s - 4, s - 4); cx.beginPath(); cx.moveTo(px, py); cx.lineTo(ox + (lx_ + .5) * s, oy + (ly_ + .5) * s); cx.stroke(); cx.setLineDash([]); }
@@ -2141,6 +2185,7 @@ function setHaze(on) {
   hazeOn = on; A.bpm = bpmNow();
   if (A.ctx) {
     const t = A.ctx.currentTime;
+    if (on) hpadStart(t); else hpadStop(t);
     mlp.frequency.setTargetAtTime(on ? 1700 : 20000, t, on ? 1.1 : .7);
     revIn.gain.setTargetAtTime(on ? .95 : .55, t, 1);
     dly.delayTime.setTargetAtTime(60 / A.bpm * .75, t, .3);
@@ -2158,10 +2203,160 @@ function swallowPill(i) {
   toast(was ? 'Another capsule. The haze lasts longer' : 'You swallowed the capsule. Everything slows down and blooms');
   spawnPill(Math.random, 16); updateSing();
 }
+// the haze pad: five held voices that glide to new chord tones as you move. The patch you stand on picks the root and the
+// voicing (blocks are open and quartal, round things add the ninth, lines are suspended, water is the sixth), interactions
+// turn the chord over to its next inversion and open the filter for a moment
+const HPAD_QUIET = new Set(['step', 'float', 'twinkle', 'tick', 'zoom', 'hazeIn', 'hazeOut', 'croak']);
+const HVOX = [[0, 4, 6, 8, 11], [0, 3, 4, 7, 9], [0, 2, 4, 6, 8], [0, 3, 4, 7, 10], [0, 4, 6, 9, 11]];   // ground, block, round, line, water
+let hpad = null;
+function hpadStart(t) {
+  if (hpad || !A.ctx) return;
+  const c = A.ctx, lp = filt('lowpass', 400, 1.2), g = c.createGain(), pn = c.createStereoPanner(), rs = c.createGain();
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.055, t + 3);
+  lp.connect(g); g.connect(pn); pn.connect(master); rs.gain.value = .9; pn.connect(rs); rs.connect(revIn);
+  const vs = [0, 1, 2, 3, 4].map(n => {
+    const vg = c.createGain(); vg.gain.value = [1, .8, .7, .6, .45][n]; vg.connect(lp);
+    const os = [-9, 8].map(dt => { const o = c.createOscillator(); o.type = 'sawtooth'; o.detune.value = dt + n * 1.5; o.connect(vg); o.start(t); return o; });
+    return {os, vg};
+  });
+  hpad = {lp, g, pn, vs, inv: 0};
+  hpadTune(t, .01, 0);
+}
+function hpadStop(t) {
+  if (!hpad) return;
+  const h = hpad; hpad = null;
+  h.g.gain.cancelScheduledValues(t); h.g.gain.setTargetAtTime(0, t, .8);
+  h.vs.forEach(v => v.os.forEach(o => o.stop(t + 5)));
+}
+function hpadTune(t, tc, bloom) {
+  if (!hpad) return;
+  let p = patches[pid[I(P.x, P.y)]];
+  if (!p || p.dead || !p.cells.size) { p = null; for (const [ax, ay] of D) { const q = patches[pid[I(P.x + ax, P.y + ay)]]; if (typ[I(P.x + ax, P.y + ay)] && q && !q.dead) { p = q; break; } } }
+  const ft = p ? p.type : 0, fam = !p ? 0 : ft === T.WAVE ? 4 : FAM(ft) + 1, vox = HVOX[fam], root = chordRoot() + (p ? p.deg % 5 : 0);
+  hpad.vs.forEach((v, n) => {
+    const k = n + hpad.inv, deg = root + vox[k % vox.length] + 14 * Math.floor(k / vox.length), f = freq(deg, -1);
+    v.os.forEach(o => o.frequency.setTargetAtTime(f, t, tc));
+  });
+  hpad.pn.pan.setTargetAtTime(Math.max(-.6, Math.min(.6, p ? wdx(p.cx, P.x) / 8 : 0)), t, .8);
+  const base = 380 + (p && p.awake ? 260 : 0) + (fam === 4 ? 200 : 0), f = hpad.lp.frequency;
+  f.cancelScheduledValues(t); f.setTargetAtTime(base + 1300 * bloom, t, .12); f.setTargetAtTime(base, t + .5 + bloom * 2, 1.4);
+}
+function hpadNudge(t) { if (!hpad) return; hpad.inv = (hpad.inv + 1) % 3; hpadTune(t, .25, 1); }
 function hazeTick(now, dt) {
   hazeK += ((hazeOn ? 1 : 0) - hazeK) * Math.min(1, dt * .5);
   if (hazeOn && !hazeWarned && now > hazeUntil - 10000) { hazeWarned = true; voice('twinkle'); toast('The haze is thinning'); }
   if (hazeOn && now > hazeUntil) { setHaze(false); toast('The haze lifts. Find another capsule to drift again'); }
+}
+
+// ================= little surprises nobody tells you about
+//  whirl: walk a tight circle twice (eight turns the same way) and you spin, waking everything around you
+//  fairy ring: walk a big loop back to where you started and mushrooms come up along your footsteps
+//  dream: sleep for a whole minute and you dream (music box, glyph bubbles); wake to find what you dreamed up
+//  frog chorus: stand still in a pool for a few seconds and the frogs come up to sing
+//  duet: when the lumen and the hermit bump into each other, they stop and sing together
+let turns = [], trail = [], whirlCd = 0, fairyCd = 0, spinUntil = 0;
+let dream = null, bubbles = [], stillT = 0, frogs = [], frogUntil = 0, frogCd = 0, frogT = 0, frogN = 0, duet = null, duetCd = 0, hearts = [];
+function surpriseStep(d) {
+  const now = performance.now();
+  turns.push(d); if (turns.length > 8) turns.shift();
+  if (turns.length === 8 && now > whirlCd) {
+    const cw = turns.every((q, n) => !n || q === (turns[n - 1] + 1) % 4), ccw = turns.every((q, n) => !n || q === (turns[n - 1] + 3) % 4);
+    if (cw || ccw) { whirl(); turns = []; trail = []; return; }
+  }
+  if (!trail.length) trail.push([...P.from]);
+  const k = trail.findIndex(c => c[0] === P.x && c[1] === P.y);
+  if (k >= 0 && now > fairyCd) {
+    const loop = trail.slice(k), xs = loop.map(c => c[0]), ys = loop.map(c => c[1]);
+    if (loop.length >= 12 && new Set(loop.map(c => c[0] + ',' + c[1])).size === loop.length && Math.max(...xs) - Math.min(...xs) >= 3 && Math.max(...ys) - Math.min(...ys) >= 3) { fairyRing(loop); trail = []; return; }
+  }
+  if (k >= 0) trail = trail.slice(k + 1);
+  trail.push([P.x, P.y]); if (trail.length > 80) trail.shift();
+}
+function whirl() {
+  const now = performance.now();
+  whirlCd = now + 20000; spinUntil = now + 900;
+  voice('whirl');
+  let n = 0;
+  for (const p of patches) if (!p.dead && p.cells.size && dist(p.cx, p.cy, P.x, P.y) < 7) { if (!p.awake) n++; awaken(p.id, true); p.pulse = 1; for (const i of p.cells) fl[i] = 1; }
+  for (let a = 0; a < 12; a++) { const r = a / 12 * 6.283; parts.push({x: P.fx + .5, y: P.fy + .5, vx: Math.cos(r) * 7, vy: Math.sin(r) * 7, life: 1, s: .16, c: rgb[[2, 3, 4, 8][a % 4]]}); }
+  ripples.push({x: P.x + .5, y: P.y + .5, t0: now, speed: 10, max: 7});
+  toast(n ? 'Wheee. You spun ' + n + ' patch' + (n > 1 ? 'es' : '') + ' awake' : 'Wheee. Dizzy');
+}
+function fairyRing(loop) {
+  const now = performance.now(), me = I(P.x, P.y), c = pick(TY[T.DOT].cols), p = newPatch(T.DOT, c);
+  fairyCd = now + 60000; p.awake = true;
+  let n = 0;
+  for (const [x, y] of loop) { const i = I(x, y); if (!typ[i] && i !== me && n < 48) { growQ.push({i, at: now + n * 55, t: T.DOT, c, p, r: 0, note: n % 3 === 0 ? (n / 3) % 7 : -1}); n++; } }
+  voice('fairy');
+  toast(n ? 'A fairy ring came up along your footsteps' : 'You walked a fairy ring. The ground hums');
+}
+function surpriseTick(now, dt) {
+  // the dream
+  if (sleeping && !dream && now - lastInput > 60000) { dream = {t0: now, next: now, lull: now}; voice('dream'); }
+  if (dream && sleeping) {
+    if (now > dream.next) { dream.next = now + 1800 + Math.random() * 1200; const t = pick([T.STAR, T.MOON, T.PETAL, T.GEM, T.BUBBLE, T.DOT, T.RING, T.HALF]); bubbles.push({x: P.fx + .5 + (Math.random() - .5) * .6, y: P.fy - .3, t0: now, t, c: pick(TY[t].cols), w: Math.random() * 6}); }
+    if (now > dream.lull) { dream.lull = now + 9000; voice('lullaby'); }
+  } else if (dream) {
+    const t = bubbles.length ? bubbles[bubbles.length - 1].t : T.STAR; dream = null;
+    const spot = [...D, [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([ax, ay]) => [P.x + ax, P.y + ay]).find(([x, y]) => !typ[I(x, y)] && !entAt(I(x, y))) || emptyNear(4);
+    if (spot) { const i = I(...spot), g = newPatch(T.GIFT, pick([0, 2, 3, 10])); g.awake = true; setCell(i, T.GIFT, g.color, g); meta(g); fl[i] = 1; burstAt(i, rgb[1], 12, 3); }
+    voice('found'); toast('You dreamed of a ' + TY[t].name.toLowerCase() + ', and woke up next to a present');
+  }
+  for (let k = bubbles.length - 1; k >= 0; k--) if (now - bubbles[k].t0 > 5000) bubbles.splice(k, 1);
+  // the frogs
+  const pool = !P.moving && !P.hidden && P.kind !== 2 && typ[I(P.x, P.y)] === T.WAVE;
+  stillT = pool ? stillT + dt : 0;
+  if (pool && stillT > 4 && !frogs.length && now > frogCd) {
+    const p = patches[pid[I(P.x, P.y)]], me = I(P.x, P.y);
+    const cells = p ? [...p.cells].filter(i => i !== me).sort((a, b) => dist(...near(a), P.x, P.y) - dist(...near(b), P.x, P.y)).slice(0, 14) : [];
+    for (let n = 0; n < Math.min(6, cells.length); n++) frogs.push({i: cells[(n * 5 + 2) % cells.length], ph: Math.random() * 6, puff: 0, t0: now + n * 250});
+    if (frogs.length) { frogUntil = now + 11000; frogCd = now + 45000; frogT = now + 1200; frogN = 0; voice('frogs'); toast('Frogs. They want to sing'); }
+  }
+  if (frogs.length) {
+    if (now > frogUntil || (!pool && now > frogUntil - 8000)) { frogs = []; voice('hush'); }
+    else if (now > frogT && A.on && A.ctx) {
+      frogT = now + spb() * 2000 * (frogN % 4 === 3 ? 2 : 1);
+      const f = frogs[frogN % frogs.length], [x] = near(f.i); f.puff = 1;
+      INST.croak(A.ctx.currentTime + .02, freq(chordRoot() + [0, 4, 2, 7, 4, -1, 0, 9][frogN % 8], -1), .9, wdx(x, P.x) / 8);
+      frogN++;
+    }
+    for (const f of frogs) f.puff *= Math.exp(-dt * 6);
+  }
+  // the duet
+  const lu = ents.find(e => e.kind === 'good' && !e.off), he = ents.find(e => e.kind === 'neutral' && !e.off);
+  if (!duet && lu && he && now > duetCd && Math.abs(wdx(lu.x, he.x)) + Math.abs(wdy(lu.y, he.y)) <= 1) {
+    duet = {t0: now, lu, he, next: now}; duetCd = now + 150000; lu.next = he.next = now + 5600;
+    voice('duet', wdx(lu.x, P.x) / 12);
+    if (dist(lu.x, lu.y, P.x, P.y) < 16) toast('The lumen and the hermit met. They are singing together');
+  }
+  if (duet) {
+    if (now - duet.t0 > 5400) duet = null;
+    else if (now > duet.next) { duet.next = now + 420; hearts.push({x: (duet.lu.fx + duet.he.fx) / 2 + .5 + (Math.random() - .5), y: (duet.lu.fy + duet.he.fy) / 2, t0: now, w: Math.random() * 6}); }
+  }
+  for (let k = hearts.length - 1; k >= 0; k--) if (now - hearts[k].t0 > 2600) hearts.splice(k, 1);
+}
+function drawSurprises(ox, oy, s, now, time) {
+  const at = (x, y) => [ox + (P.fx + wdx(x, P.fx)) * s, oy + (P.fy + wdy(y, P.fy)) * s];
+  for (const f of frogs) {   // two eyes and a bit of head above the water, a throat that puffs when it sings
+    const u = Math.min(1, (now - f.t0) / 400); if (u <= 0) continue;
+    const [x, y] = near(f.i), [px, py] = at(x + .5, y + .5), r = s * .3, up = py + s * .12 - r * .9 * u + Math.sin(time * 2 + f.ph) * s * .02;
+    cx.fillStyle = shade(rgb[7], .15); cx.beginPath(); cx.ellipse(px, up + r * .5, r * 1.3, r * .8, 0, Math.PI, 6.283); cx.arc(px - r * .6, up, r * .5, 0, 6.283); cx.arc(px + r * .6, up, r * .5, 0, 6.283); cx.fill();
+    if (f.puff > .05) { cx.fillStyle = shade(rgb[7], .55); cx.beginPath(); cx.ellipse(px, up + r * .75, r * .7 * (1 + f.puff * .6), r * .35 * (1 + f.puff), 0, 0, 6.283); cx.fill(); }
+    cx.fillStyle = '#f6efe2'; for (const k of [-1, 1]) { cx.beginPath(); cx.arc(px + k * r * .6, up - r * .05, r * .3, 0, 6.283); cx.fill(); }
+    cx.fillStyle = '#111'; for (const k of [-1, 1]) { cx.beginPath(); cx.arc(px + k * r * .6, up, r * .14, 0, 6.283); cx.fill(); }
+  }
+  for (const b of bubbles) {   // dream bubbles drifting up with a glyph inside
+    const u = (now - b.t0) / 5000, [px, py] = at(b.x + Math.sin(time + b.w) * .3, b.y - u * 2.6), r = s * (.42 + u * .2);
+    cx.globalAlpha = Math.min(1, u * 5, (1 - u) * 2) * .85;
+    cx.strokeStyle = PALS[pal].ink; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(px, py, r, 0, 6.283); cx.stroke();
+    glyph(cx, b.t, px - r * .55, py - r * .55, r * 1.1, rgb[b.c], 0, 1, 0, time, 0, true);
+  }
+  for (const h of hearts) {   // one path, one fill
+    const u = (now - h.t0) / 2600, [px, py] = at(h.x + Math.sin(time * 2 + h.w) * .2, h.y - u * 2), z = s * .24;
+    cx.globalAlpha = Math.min(1, u * 6, (1 - u) * 2); cx.fillStyle = rgb[3] ? shade(rgb[3], .1) : '#e05';
+    cx.beginPath(); cx.moveTo(px, py + z); cx.bezierCurveTo(px - z * 1.6, py - z * .2, px - z * .7, py - z * 1.3, px, py - z * .5); cx.bezierCurveTo(px + z * .7, py - z * 1.3, px + z * 1.6, py - z * .2, px, py + z); cx.fill();
+  }
+  cx.globalAlpha = 1;
 }
 
 // ================= smooshing: push a line with a block in it into a monster that has a wall behind it, and it goes flat for a while
@@ -2733,6 +2928,7 @@ function update(now, dt) {
   pollinate(now);
   vigilTick(now, dt);
   hazeTick(now, dt);
+  surpriseTick(now, dt);
   krampusTick(now);
   if (artMode) autopilot(now);
   bars(now);
