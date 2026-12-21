@@ -187,7 +187,7 @@ body.art #artx{display:inline-flex}
 // ================= world: a wrapping grid, so it never ends
 const W = 72, H = 54, N = W * H;
 const T = {E: 0, TILE: 1, DOT: 2, RING: 3, CROSS: 4, STRIPE: 5, SPECK: 6, HALF: 7, WAVE: 8, TRI: 9, KNOT: 10,
-  BRICK: 11, PETAL: 12, MAW: 13, BUBBLE: 14, STAR: 15, GEM: 16, SHELL: 17, MOON: 18, MESH: 19, DROP: 20, SPROUT: 21, GIFT: 22, GRAFT: 23, NIGHT: 24};
+  BRICK: 11, PETAL: 12, MAW: 13, BUBBLE: 14, STAR: 15, GEM: 16, SHELL: 17, MOON: 18, MESH: 19, DROP: 20, SPROUT: 21, GIFT: 22, GRAFT: 23, NIGHT: 24, PILL: 25};
 const TY = [null,
   {name: 'Stone', solid: 1, push: 1, cols: [0, 0, 8, 10, 7], shapes: ['blob', 'loop', 'ellipse'], k: 2, inst: 'kick', oct: -1, verb: 'knocked'},
   {name: 'Berry', cols: [1, 4, 5, 2, 0], shapes: ['blob', 'scatter', 'trail', 'ellipse'], k: 4, inst: 'pluck', oct: 1, verb: 'eaten'},
@@ -212,8 +212,9 @@ const TY = [null,
   {name: 'Sprout', cols: [7], shapes: ['blob'], k: 1, inst: 'pluck', oct: 2, verb: 'watered'},
   {name: 'Gift', cols: [2, 0, 10], shapes: ['scatter'], k: 1, inst: 'bell', oct: 1, verb: 'unwrapped', size: [1, 3]},
   {name: 'Graft', cols: [0], shapes: ['blob', 'scatter'], k: 3, inst: 'pluck', oct: 1, verb: 'tended', size: [5, 10]},
-  {name: 'Nightbloom', cols: [5, 0, 4], shapes: ['scatter', 'blob'], k: 2, inst: 'glass', oct: 1, verb: 'opened', size: [5, 10]}];
-const WEIGHT = [0, 7, 8, 4, 7, 4, 5, 5, 3, 3, 0, 5, 4, 2, 3, 3, 3, 2, 2, 3, 0, 0, 0, 0, 0];
+  {name: 'Nightbloom', cols: [5, 0, 4], shapes: ['scatter', 'blob'], k: 2, inst: 'glass', oct: 1, verb: 'opened', size: [5, 10]},
+  {name: 'Capsule', cols: [2, 8, 11], shapes: ['scatter'], k: 1, inst: 'glass', oct: 1, verb: 'swallowed', size: [1, 1]}];
+const WEIGHT = [0, 7, 8, 4, 7, 4, 5, 5, 3, 3, 0, 5, 4, 2, 3, 3, 3, 2, 2, 3, 0, 0, 0, 0, 0, 0];
 const FILLS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 15, 16, 17, 18, 19, 13, 10];
 const D = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
@@ -382,6 +383,7 @@ function gen(seed) {
   cam.x = P.x + .5; cam.y = P.y + .5;
   inv = []; sel = -1; belly = 6; stars = 0; poops = 0; questDone = false; eatenBy = 0;
   spawnEnts(rnd);
+  spawnPill(rngFrom(seed + '/capsule'), 12);
   if (special) setPal(3, true);
   if (mode === 3) paintInv();
   renderInv(); renderBelly();
@@ -434,7 +436,7 @@ const vq = [];
 let master, revIn, dlyIn, dly, noiseBuf, drone = null;
 // every interaction and event makes a sound. out() stamps lastSfx for anything that isn't the score; toast(), button presses
 // and startEvent() call ensureSound(), which plays a soft cue a moment later if their own code was silent
-let lastSfx = 0, inMusic = false;
+let lastSfx = 0, inMusic = false, mlp = null;
 const spb = () => 60 / A.bpm / 4;
 function audioInit() {
   if (A.ctx) return;
@@ -443,7 +445,8 @@ function audioInit() {
   const c = A.ctx = new AC();
   master = c.createGain(); master.gain.value = .75;
   const comp = c.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3;
-  master.connect(comp); comp.connect(c.destination);
+  mlp = c.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 20000; mlp.Q.value = .5;   // closes down in the haze
+  master.connect(mlp); mlp.connect(comp); comp.connect(c.destination);
   const rev = c.createConvolver(), len = c.sampleRate * 3.6, ir = c.createBuffer(2, len, c.sampleRate);
   for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2.6; }
   rev.buffer = ir; revIn = c.createGain(); revIn.gain.value = .55; revIn.connect(rev); rev.connect(master);
@@ -521,12 +524,20 @@ const INST = {
   glock(t, f, g, pan) { const o = out(t, pan, g * .32, .5, .2); [[1, 1, 1.2], [4, .3, .4], [6.2, .12, .2]].forEach(([r, a, d]) => { const e = A.ctx.createGain(); env(e, t, .002, d, a); e.connect(o); osc('sine', f * 2 * r, t, e, d + .05); }); },
   sleigh(t, f, g, pan) { for (let q = 0; q < 4; q++) { const o = out(t + q * .018, pan + (q - 1.5) * .1, g * .12, .3, .05), bp = filt('bandpass', 6500 + q * 700, 6), e = A.ctx.createGain(); env(e, t + q * .018, .001, .09); e.connect(bp); bp.connect(o); noise(t + q * .018, e, .12); } },
   sub(t, f, g, pan) { const o = out(t, pan * .2, g * .9, .15, 0), e = A.ctx.createGain(); env(e, t, .005, 1.6); e.connect(o); const q = osc('sine', f * 2.2, t, e, 1.7); q.frequency.exponentialRampToValueAtTime(f, t + .3); },
+  mist(t, f, g, pan) { const o = out(t, pan, g * .24, .95, .3), lp = filt('lowpass', Math.min(4000, f * 3), .5), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + .35); e.gain.exponentialRampToValueAtTime(.0001, t + 3.2); e.connect(lp); lp.connect(o); osc('sine', f, t, e, 3.3); const e2 = A.ctx.createGain(); e2.gain.value = .3; e2.connect(e); osc('triangle', f * 2.003, t, e2, 3.3); },
+  pad(t, fs, g, dur) {   // detuned saws that swell open and closed: one lush chord
+    const o = out(t, 0, g * .06, .95, .2), lp = filt('lowpass', 350, .7), e = A.ctx.createGain();
+    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + dur * .35); e.gain.setValueAtTime(1, t + dur * .75); e.gain.linearRampToValueAtTime(0, t + dur * 1.2);
+    lp.frequency.setValueAtTime(320, t); lp.frequency.linearRampToValueAtTime(1300, t + dur * .5); lp.frequency.linearRampToValueAtTime(450, t + dur * 1.2);
+    e.connect(lp); lp.connect(o);
+    fs.forEach((f, n) => [-8, 7].forEach(dt => { const q = osc('sawtooth', f, t, e, dur * 1.25); q.detune.value = dt + n * 2; }));
+  },
   blip(t, f, g, pan) { const o = out(t, pan, g * .35, .2, .1), e = A.ctx.createGain(); env(e, t, .002, .16); e.connect(o); const q = osc('sine', f, t, e, .2); q.frequency.exponentialRampToValueAtTime(f / 2, t + .14); }
 };
-const PROG = [0, 5, 3, 4];
-function chordRoot() { return PROG[(A.bar >> 2) % 4]; }
+const PROG = [0, 5, 3, 4], HPROG = [0, 3, 5, 4];   // the haze moves through its chords every two bars
+function chordRoot() { return hazeOn ? HPROG[(A.bar >> 1) % 4] : PROG[(A.bar >> 2) % 4]; }
 function listener() { return {x: P.fx + .5, y: P.fy + .5}; }
-function play(type, deg, g, pan, t, oct = 0) { const m = TY[type]; let inst = m.inst; if (holiday && (inst === 'pluck' || inst === 'mallet' || inst === 'strum')) inst = 'glock'; INST[inst](t, freq(deg, m.oct + oct), g, pan, deg); }
+function play(type, deg, g, pan, t, oct = 0) { const m = TY[type]; if (hazeOn) { INST.mist(t, freq(deg, m.oct - 1 + oct), g, pan); return; } let inst = m.inst; if (holiday && (inst === 'pluck' || inst === 'mallet' || inst === 'strum')) inst = 'glock'; INST[inst](t, freq(deg, m.oct + oct), g, pan, deg); }
 function qTime() { if (!A.ctx) return 0; const now = A.ctx.currentTime, half = A.next - spb() / 2; return half > now + .01 ? half : A.next; }
 function oneShot(type, deg, g, pan, oct = 0) { if (!A.on || !A.ctx) return; play(type, deg + chordRoot(), g, pan, qTime(), oct); }
 function pushV(t, fn) { let k = vq.length; while (k && vq[k - 1].t > t) k--; vq.splice(k, 0, {t, fn}); }
@@ -544,8 +555,8 @@ function droneUpdate(t, now) {
   drone.vs.forEach((v, n) => { const fr = freq(degs[n], -1); v.o1.frequency.setTargetAtTime(fr, t, tc); v.o2.frequency.setTargetAtTime(fr, t, tc); });
   drone.vs[2].o1.detune.setTargetAtTime(gl > .35 ? -100 : 0, t, .6);
   const night = Math.max(isNight() ? 1 : 0, dark);
-  drone.g.gain.setTargetAtTime((.035 + .1 * a + .05 * pool) * (sleeping ? .5 : 1) * (1 + night * .2), t, 2);
-  drone.f.frequency.setTargetAtTime(Math.max(160, 240 + 650 * a + 380 * pool - 160 * gl - night * 90), t, 2);
+  drone.g.gain.setTargetAtTime((.035 + .1 * a + .05 * pool) * (sleeping ? .5 : 1) * (1 + night * .2) * (hazeOn ? 2.4 : 1), t, 2);
+  drone.f.frequency.setTargetAtTime(Math.max(160, 240 + 650 * a + 380 * pool - 160 * gl - night * 90 + (hazeOn ? 320 : 0)), t, 2);
 }
 function playStep(s, t) {
   const L = listener(), root = chordRoot(), live = patches.filter(p => p.awake && !p.dead && p.cells.size);
@@ -556,6 +567,8 @@ function playStep(s, t) {
   const night = isNight();
   for (const p of live) {
     if (n >= (sleeping ? 5 : 12)) break;
+    if (p.type === T.PILL) continue;
+    if (hazeOn && (s % 8 || Math.random() > .3)) continue;   // the haze: sparse, long notes
     if (!p.pat[s] || Math.random() > p.prob * (night ? .7 : 1) * (GLOWS.has(p.type) ? 1 + dark * .5 : 1)) continue;
     if ((p.type === T.PETAL || p.type === T.CROSS) && Math.random() < dark * .75) continue;   // closed for the night
     if (p.type === T.NIGHT && dark < .3) continue;
@@ -572,9 +585,17 @@ function playStep(s, t) {
     const d = dist(e.fx, e.fy, L.x, L.y), g = 1 / (1 + d * d / 40);
     if (g < .06) continue;
     const pan = wdx(e.fx, L.x) / 14;
+    if (hazeOn && e.kind !== 'evil') continue;
     if (e.kind === 'good' && (s === 0 || s === 6 || s === 10) && A.bar % 2 === 0) INST.chime(t, freq(root + [0, 2, 4][s % 3], 1), g * .8, pan);
     if (e.kind === 'neutral' && s % 8 === 3) INST.wood(t, freq(root + (A.bar % 3), 0), g, pan);
     if (e.kind === 'evil' && s === 8 && A.bar % 2) INST.growl(t, freq(root + 1, -1), g * 1.2, pan);
+  }
+  if (hazeOn) {
+    if (s === 0 && A.bar % 2 === 0) { const d = spb() * 32; INST.pad(t, [0, 4, 6, 8, 11].map(k => freq(root + k, -1)), 1, d); INST.sub(t, freq(root, -2), .5, 0); }
+    if (s === 8 && Math.random() < .5) INST.mist(t, freq(root + [7, 9, 11, 13][A.bar % 4], 1), .5, Math.sin(A.bar) * .6);
+    if (V.on && V.low > 0 && !V.over && s % 8 === 0) INST.kick(t, 0, .9, 0);   // Vigil's heartbeat still comes through
+    pushV(t, () => { beat = s; });
+    return;
   }
   if (holiday && live.length) {
     // sleigh bells on the offbeats, and a jingly repeated-note arpeggio
@@ -715,14 +736,15 @@ function tryMove(d) {
   P.dir = d;
   const nx = P.x + dx, ny = P.y + dy, i = I(nx, ny), t = typ[i];
   if (i === latch) releaseLatch();
-  const kr = holiday && kind !== 2 ? krampi.find(k => I(k.x, k.y) === i) : null;
+  const kr = holiday && kind !== 2 ? krampi.find(k => !(k.flatUntil > now) && I(k.x, k.y) === i) : null;
   if (kr) { if (kind === 1) shoveKrampus(kr, d); else { voice('krampus'); toast('A Krampus blocks the way. Ring a bell at it'); } return false; }
   const e = entAt(i);
   if (e && kind !== 2) { if (kind === 1) shoveEnt(e, d); else meet(e, true); return false; }
   if (kind === 1 && t) {
     // Shove: everything in the line moves; if the line is jammed, it collapses into a stack
-    const r = scanRun(nx, ny, d, true, 30);
-    if (!typ[r.end] && !entAt(r.end)) shiftRun(r.at, r.k);
+    const r = scanRun(nx, ny, d, true, 30), sm = smooshAt(r);
+    if (sm) { smoosh(sm); shiftRun(r.at, r.k); }
+    else if (!typ[r.end] && !entAt(r.end)) shiftRun(r.at, r.k);
     else if (typ[r.end]) collapse(r.at, r.k);
     else return false;
     for (let m = 1; m <= r.k; m++) { const j = r.at(m); fl[j] = 1; awaken(pid[j], true); }
@@ -737,8 +759,9 @@ function tryMove(d) {
   } else if (kind === 0 && blocked(t)) {
     const id = pid[i];
     if (TY[t].push) {
-      const r = scanRun(nx, ny, d, false, 8);
-      if (!typ[r.end] && !entAt(r.end)) {
+      const r = scanRun(nx, ny, d, false, 8), sm = smooshAt(r);
+      if (sm) { smoosh(sm); shiftRun(r.at, r.k); awaken(id); }
+      else if (!typ[r.end] && !entAt(r.end)) {
         shiftRun(r.at, r.k); awaken(id);
         for (let m = 0; m < Math.min(r.k, 4); m++) setTimeout(() => oneShot(t, m * 2, .8 - m * .12, panOf(i)), m * 55);
         burstAt(r.end, rgb[col[r.end]], 4 + r.k, 2);
@@ -846,6 +869,38 @@ function voice(kind, pan = 0) {
     case 'dawn': INST.breath(t, F(0, 0), 2, 0); [0, 4, 7].forEach((k, n) => INST.bell(t + .3 + n * .14, F(k, 0), .45, (n - 1) * .3)); break;
     case 'breeze': { const o = out(t, pan, .16, .6, 0), bp = filt('bandpass', 500, 2), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 1.4); e.gain.linearRampToValueAtTime(0, t + 4.2); e.connect(bp); bp.connect(o); noise(t, e, 4.3); bp.frequency.exponentialRampToValueAtTime(1400, t + 1.8); bp.frequency.exponentialRampToValueAtTime(400, t + 4.2); break; }
     case 'drizzle': { const o = out(t, 0, .2, .7, 0), hp = filt('highpass', 2500, .7), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 2); e.gain.linearRampToValueAtTime(.5, t + 6); e.gain.linearRampToValueAtTime(0, t + 9); e.connect(hp); hp.connect(o); noise(t, e, 9.1); INST.breath(t, F(4, -1), 1.2, 0); break; }
+    case 'hazeIn': {   // everything sinks: a swell that closes from bright to dark, a sub drop, a falling chord
+      const o = out(t, 0, .4, .9, .2), lp = filt('lowpass', 7000, 2), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 1.6); e.gain.linearRampToValueAtTime(0, t + 3.4); e.connect(lp); lp.connect(o); noise(t, e, 3.5); lp.frequency.exponentialRampToValueAtTime(220, t + 3.2);
+      INST.sub(t + 1.5, F(0, -3), 1.4, 0); [11, 8, 6, 4, 0].forEach((k, n) => INST.mist(t + .4 + n * .38, F(k, 0), 1.2, (n - 2) * .3));
+      break;
+    }
+    case 'hazeOut': {   // and back up: a rising sweep and a climbing arpeggio
+      const o = out(t, 0, .3, .7, .1), hp = filt('highpass', 300, 2), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 1.4); e.gain.linearRampToValueAtTime(0, t + 2); e.connect(hp); hp.connect(o); noise(t, e, 2.1); hp.frequency.exponentialRampToValueAtTime(6000, t + 1.8);
+      [0, 4, 7, 11, 14, 18].forEach((k, n) => INST.chime(t + .5 + n * .11, F(k, 0), .8, (n - 2.5) * .2));
+      break;
+    }
+    case 'plop': case 'goldplop': {   // the poop: a tiny brrt, a talk-box "bwow" that bends down, a bubble on top. Funny, but in key
+      const gold = kind === 'goldplop', f0 = F(0, -1);
+      const ob = out(t, pan, .35, .3, 0), lb = filt('lowpass', 420, 1), eb = A.ctx.createGain(), am = A.ctx.createGain(); env(eb, t, .01, .16); am.gain.value = .5; eb.connect(am); am.connect(lb); lb.connect(ob); noise(t, eb, .2);
+      const lg = A.ctx.createGain(); lg.gain.value = .5; lg.connect(am.gain); osc('square', 26, t, lg, .2);
+      const t1 = t + .13, o = out(t1, pan, .55, .45, .3), bp = filt('bandpass', 280, 7), e = A.ctx.createGain();
+      e.gain.setValueAtTime(0, t1); e.gain.linearRampToValueAtTime(1, t1 + .03); e.gain.setValueAtTime(1, t1 + .26); e.gain.exponentialRampToValueAtTime(.0001, t1 + .55); e.connect(bp); bp.connect(o);
+      const q = osc('sawtooth', f0 * 1.5, t1, e, .6); q.frequency.exponentialRampToValueAtTime(f0 * .74, t1 + .5);
+      bp.frequency.setValueAtTime(250, t1); bp.frequency.exponentialRampToValueAtTime(1600, t1 + .15); bp.frequency.exponentialRampToValueAtTime(300, t1 + .5);
+      INST.pop(t1 + .5, F(4, 0), 1, pan); INST.blip(t1 + .62, F(7, 1), .5, pan);
+      if (gold) { [0, 2, 4, 7, 9, 11, 14, 16].forEach((k, n) => INST.chime(t1 + .7 + n * .06, F(k, 1), .7, pan + (n - 3.5) * .1)); INST.sub(t1 + .7, F(0, -2), .8, 0); }
+      break;
+    }
+    case 'squish': { const o = out(t, pan, .3, .3, .1), bp = filt('bandpass', 900, 6), e = A.ctx.createGain(); env(e, t, .005, .18); e.connect(bp); bp.connect(o); noise(t, e, .2); bp.frequency.exponentialRampToValueAtTime(250, t + .16); INST.pop(t + .1, F(0, -1), .5, pan); break; }
+    case 'smoosh': {   // a thump, a wet squelch falling in pitch, a wobbly boing, and a sad little trombone
+      INST.kick(t, 0, 1.6, pan);
+      const o = out(t, pan, .6, .4, .15), bp = filt('bandpass', 2600, 5), e = A.ctx.createGain(); env(e, t, .004, .42); e.connect(bp); bp.connect(o); noise(t, e, .45); bp.frequency.exponentialRampToValueAtTime(160, t + .38);
+      const t2 = t + .14, o2 = out(t2, pan, .32, .5, .2), e2 = A.ctx.createGain(); env(e2, t2, .005, .7); e2.connect(o2);
+      const q = osc('triangle', F(4, -1), t2, e2, .8); q.frequency.exponentialRampToValueAtTime(F(0, -1), t2 + .7);
+      const v = A.ctx.createOscillator(), vg = A.ctx.createGain(); v.frequency.value = 13; vg.gain.value = 24; v.connect(vg); vg.connect(q.frequency); v.start(t2); v.stop(t2 + .8);
+      [2, 1, 0, -1].forEach((k, n) => { const tt = t + .75 + n * .2, o3 = out(tt, pan, .22, .3, .1), lp = filt('lowpass', 900, 2), e3 = A.ctx.createGain(); env(e3, tt, .02, n === 3 ? .6 : .18); e3.connect(lp); lp.connect(o3); const r = osc('sawtooth', F(k, -1), tt, e3, n === 3 ? .7 : .22); if (n === 3) r.frequency.linearRampToValueAtTime(F(k, -1) * .94, tt + .6); });
+      break;
+    }
     case 'gust': { const o = out(t, 0, .35, .6, 0), bp = filt('bandpass', 400, 2), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 1.5); e.gain.linearRampToValueAtTime(0, t + 5); e.connect(bp); bp.connect(o); noise(t, e, 5.1); bp.frequency.exponentialRampToValueAtTime(1800, t + 2); bp.frequency.exponentialRampToValueAtTime(300, t + 5); INST.sub(t, F(0, -3), .6, 0); break; }
   }
 }
@@ -860,8 +915,9 @@ function stomp() {
   for (let d = 0; d < 4; d++) {
     const nx = P.x + D[d][0], ny = P.y + D[d][1];
     if (!typ[I(nx, ny)]) continue;
-    const r = scanRun(nx, ny, d, true, 30);
-    if (!typ[r.end] && !entAt(r.end)) shiftRun(r.at, r.k); else if (typ[r.end]) collapse(r.at, r.k);
+    const r = scanRun(nx, ny, d, true, 30), sm = smooshAt(r);
+    if (sm) { smoosh(sm); shiftRun(r.at, r.k); }
+    else if (!typ[r.end] && !entAt(r.end)) shiftRun(r.at, r.k); else if (typ[r.end]) collapse(r.at, r.k);
     for (let m = 1; m <= r.k; m++) { fl[r.at(m)] = 1; awaken(pid[r.at(m)], true); }
   }
   ripples.push({x: P.x + .5, y: P.y + .5, t0: performance.now(), speed: 12, max: 5});
@@ -914,12 +970,13 @@ function enter(i) {
     case T.GEM: P.slide = P.dir; oneShot(t, deg + (steps % 5), .4, pan); break;
     case T.SHELL: oneShot(t, deg, .5, pan); nudgeShell(p, P.dir); break;
     case T.MAW: if (mawOpen()) swallow(i); else if (soft) { oneShot(T.MAW, 0, .35, pan); toast('Tiptoe… the maw is shut'); } break;
-    case T.DROP: if (soft) { oneShot(t, 0, .5, pan); toast('Ew'); } break;
+    case T.DROP: if (soft) { voice('squish', 0); toast('Ew'); } break;
     case T.SPROUT: if (soft) oneShot(t, deg + 4, .25, pan); break;
     case T.MESH: oneShot(t, 0, .4, pan); break;
     case T.GIFT: unwrap(i); break;
     case T.GRAFT: if (soft) { oneShot(gA[i] || T.DOT, deg + (i % 5), .3, pan); oneShot(gB[i] || T.RING, deg + 2 + (i % 3), .22, pan); } break;
     case T.NIGHT: if (soft) oneShot(t, deg + (i % 5), .35, pan); break;
+    case T.PILL: swallowPill(i); break;
   }
 }
 function eat(i, amount) {
@@ -944,7 +1001,7 @@ function digest() {
     setCell(bi, T.DROP, gold ? 13 : 12, p); meta(p); fl[bi] = 1;
     timers.set(bi, {at: performance.now() + 25000, kind: 'sprout', gold});
     belly -= 4; renderBelly();
-    oneShot(T.DROP, 0, .8, 0);
+    voice(gold ? 'goldplop' : 'plop', 0);
     burst(bx + .5, by + .5, gold ? rgb[13] : rgb[12], gold ? 16 : 4, gold ? 5 : 1.5);
     if (gold) toast('Oh. That one is golden');
     const g = ents.find(e => e.kind === 'evil');
@@ -1079,6 +1136,7 @@ function tend() {
     case T.SHELL: rot[i] = (rot[i] + 1) % 4; nudgeShell(p, P.dir); oneShot(t, p.deg, .7, pan); break;
     case T.MAW: oneShot(t, 0, .9, pan); toast('It licks its teeth'); return;
     case T.GIFT: unwrap(i); return;
+    case T.PILL: swallowPill(i); return;
     case T.GRAFT: {
       const a = gA[i] || T.DOT, b = gB[i] || T.RING;
       for (const j of p.cells) fl[j] = 1;
@@ -1104,6 +1162,7 @@ function cut() {
   if (i < 0) { toast('Stand on or face a patch to take a cutting', 'nope'); return; }
   const t = typ[i];
   if (t === T.GIFT) { toast('It is a present. Step on it', 'nope'); return; }
+  if (t === T.PILL) { toast('It would only dissolve. Swallow it', 'nope'); return; }
   if (t === T.KNOT || t === T.DROP || t === T.MAW) { toast(t === T.MAW ? 'It would bite' : t === T.DROP ? 'No thank you' : 'Gates cannot be cut', 'nope'); return; }
   addInv(t === T.SPROUT ? T.PETAL : t, col[i], t === T.GRAFT && gA[i] ? {a: gA[i], b: gB[i], c2: gC[i]} : null); fl[i] = 1; awaken(pid[i], true);
   burstAt(i, rgb[col[i]], 6, 2);
@@ -1391,6 +1450,14 @@ function glyph(c, t, x, y, s, rgbA, r, k, f, time, i = 0, alive = true) {
       c.beginPath(); c.rect(-h, -h, s, s); c.arc(s * .17, -s * .1, s * .34 * k, 0, 6.283, true); c.clip('evenodd');
       c.beginPath(); c.arc(0, 0, s * .42 * k, 0, 6.283); c.fill(); c.restore(); break;
     }
+    case T.PILL: {   // a two-tone capsule on the diagonal, rocking gently
+      c.save(); c.translate(cxp, cyp); c.rotate(-.785 + (alive ? Math.sin(time * 1.6 + i) * .18 : 0));
+      const L = s * .4 * k, R = s * .17 * k;
+      c.beginPath(); c.moveTo(0, -R); c.lineTo(-L + R, -R); c.arc(-L + R, 0, R, -1.571, 1.571, true); c.lineTo(0, R); c.closePath(); c.fill();
+      c.fillStyle = '#f6efe2'; c.beginPath(); c.moveTo(0, -R); c.lineTo(L - R, -R); c.arc(L - R, 0, R, -1.571, 1.571); c.lineTo(0, R); c.closePath(); c.fill();
+      c.fillStyle = 'rgba(255,255,255,.55)'; c.fillRect(-L + R * .8, -R * .55, L * .7, R * .28);
+      c.restore(); break;
+    }
     case T.MESH: {
       c.beginPath(); for (const a of [.2, .5, .8]) for (const b of [.2, .5, .8]) { c.moveTo(x + a * s + s * .08, y + b * s); c.arc(x + a * s, y + b * s, s * .08, 0, 6.283); } c.fill(); break;
     }
@@ -1674,7 +1741,7 @@ function draw(now) {
     const shut = t === T.PETAL || t === T.CROSS ? 1 - dark * .45 : t === T.NIGHT ? .38 + .62 * dark : 1;   // blooms close at dusk, nightblooms open
     cx.globalAlpha = a * (alive ? 1 : .58) * Math.min(1, gu * 2.5);
     // awake patches breathe twice a bar, and swell when their own note sounds
-    const k = js[i] * shut * (1 + f * .22) * (alive ? 1 + Math.sin(barPh * 12.566 + p.deg) * .025 + (p.pulse || 0) * .07 : 1);
+    const k = js[i] * shut * (1 + f * .22) * (alive ? 1 + Math.sin(barPh * 12.566 + p.deg) * (.025 + .05 * hazeK) + (p.pulse || 0) * .07 : 1);
     const gold = p && p.gold > now;
     const X = ox + x * s, Y = oy + y * s, an = alive && !egg && (buddy(i, x, y) || glowing(x, y, now)), shake = (wob.get(i) || 0) > now;
     const sw = SWAYS.has(t) && !egg ? swayAt(x, y, time, now) : 0, xf = an || shake || sw || gu < 1;
@@ -1719,6 +1786,7 @@ function draw(now) {
     const [fx, fy] = facing();
     cx.strokeStyle = shade(hexRgb(ink), 0, .35); cx.lineWidth = 1.5; cx.setLineDash([3, 3]); cx.strokeRect(ox + fx * s + 1.5, oy + fy * s + 1.5, s - 3, s - 3); cx.setLineDash([]);
   }
+  drawSplats(ox, oy, s, now);
   for (const e of ents) drawEnt(e, ox, oy, s, time);
   drawKrampi(ox, oy, s, time);
   for (const m of moths) {
@@ -1804,7 +1872,8 @@ function draw(now) {
     cx.setLineDash([]);
   }
   // ---- grade, then Vigil's closing-in edges as the lights go out
-  const gr = gradeAt();
+  let gr = gradeAt();
+  if (hazeK > .01) { const hz = [150 + 50 * Math.sin(time * .2), 110, 225 - 30 * Math.sin(time * .2), .34]; gr = gr.map((v, n) => v + (hz[n] - v) * hazeK); }
   const gc = gr[3] > .005 ? 'rgba(' + gr.slice(0, 3).map(Math.round).join() + ',' + gr[3].toFixed(2) + ')' : 'transparent';
   if (gc !== gradeK) { gradeK = gc; $('grade').style.background = gc; }
   if (V.on && V.go && !V.over && V.light < 3) {
@@ -1816,6 +1885,14 @@ function draw(now) {
 }
 function drawAir(ox, oy, s, time, now, water) {
   const Pl = PALS[pal], day = mode === 2 ? 0 : 1 - dark;
+  if (hazeK > .01) {   // the haze: slow coloured light drifting over everything
+    cx.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 6; k++) {
+      const wx = winWrap(hash01(k + 500) * 50 + time * .3 * (k % 2 ? 1 : -1), cam.x, 50), wy = winWrap(hash01(k + 520) * 36 + Math.sin(time * .15 + k) * 4, cam.y, 36), r = s * (7 + 3 * Math.sin(time * .4 + k));
+      cx.globalAlpha = .11 * hazeK; cx.drawImage(tint(rgb[[2, 3, 8, 10, 11, 4][k]]), ox + wx * s - r, oy + wy * s - r, r * 2, r * 2);
+    }
+    cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = 1;
+  }
   if (day > .05) {   // pollen drifting by day
     cx.fillStyle = Pl.c[5];
     for (let k = 0; k < 36; k++) {
@@ -2045,8 +2122,95 @@ function drawEvents(ox, oy, s, now, time) {
   }
 }
 
+// ================= the capsule and the haze: one capsule hides in every garden. Swallow it and the score sinks into slow,
+// lush, droning chords for a while; when it lifts, a new capsule is somewhere else
+const HAZE = 100000;
+let hazeOn = false, hazeUntil = 0, hazeWarned = false, hazeK = 0, pillAt = -1;
+function bpmNow() { return hazeOn ? 52 : mode === 2 ? 60 : holiday ? 84 : 72; }
+function spawnPill(rnd, minD) {
+  for (let g = 0; g < 600; g++) {
+    const x = rnd() * W | 0, y = rnd() * H | 0, i = I(x, y);
+    if (typ[i] || dist(x, y, P.x, P.y) < minD || entAt(i)) continue;
+    const p = newPatch(T.PILL, TY[T.PILL].cols[rnd() * 3 | 0]); p.awake = true;
+    setCell(i, T.PILL, p.color, p); meta(p); pillAt = i;
+    return;
+  }
+}
+function setHaze(on) {
+  if (on === hazeOn) return;
+  hazeOn = on; A.bpm = bpmNow();
+  if (A.ctx) {
+    const t = A.ctx.currentTime;
+    mlp.frequency.setTargetAtTime(on ? 1700 : 20000, t, on ? 1.1 : .7);
+    revIn.gain.setTargetAtTime(on ? .95 : .55, t, 1);
+    dly.delayTime.setTargetAtTime(60 / A.bpm * .75, t, .3);
+    droneUpdate(t, true);
+  }
+  voice(on ? 'hazeIn' : 'hazeOut');
+  for (let k = 0; k < 4; k++) ripples.push({x: P.x + .5, y: P.y + .5, t0: performance.now() + k * 400, speed: on ? 6 : 14, max: 20});
+}
+function swallowPill(i) {
+  const [x, y] = near(i), p = patches[pid[i]], c = rgb[col[i]], was = hazeOn, now = performance.now();
+  clearCell(i); if (p) { meta(p); p.dead = 1; }
+  burst(x + .5, y + .5, c, 22, 4); burst(x + .5, y + .5, '#f6efe2', 10, 3);
+  hazeUntil = Math.max(hazeUntil, now) + HAZE; hazeWarned = false;
+  if (!was) setHaze(true); else voice('glow');
+  toast(was ? 'Another capsule. The haze lasts longer' : 'You swallowed the capsule. Everything slows down and blooms');
+  spawnPill(Math.random, 16); updateSing();
+}
+function hazeTick(now, dt) {
+  hazeK += ((hazeOn ? 1 : 0) - hazeK) * Math.min(1, dt * .5);
+  if (hazeOn && !hazeWarned && now > hazeUntil - 10000) { hazeWarned = true; voice('twinkle'); toast('The haze is thinning'); }
+  if (hazeOn && now > hazeUntil) { setHaze(false); toast('The haze lifts. Find another capsule to drift again'); }
+}
+
+// ================= smooshing: push a line with a block in it into a monster that has a wall behind it, and it goes flat for a while
+const splats = [];
+function smooshable(i) {
+  const now = performance.now(), e = ents.find(e => !e.off && e.kind === 'evil' && I(e.x, e.y) === i);
+  if (e) return e;
+  return holiday ? krampi.find(k => !(k.flatUntil > now) && I(k.x, k.y) === i) || null : null;
+}
+function smooshAt(r) {
+  const m = smooshable(r.end);
+  if (!m || !r.k) return null;
+  let blocky = false;
+  for (let n = 0; n < r.k; n++) if (TY[typ[r.at(n)]]?.solid === 1) blocky = true;
+  const b = r.at(r.k + 1);
+  return blocky && (TY[typ[b]]?.solid === 1 || topT[b]) ? m : null;
+}
+function smoosh(m) {
+  const now = performance.now(), krampus = !m.kind;
+  splats.push({x: m.x, y: m.y, t0: now, k: krampus});
+  burst(m.x + .5, m.y + .5, krampus ? '#3a2418' : '#0a0807', 26, 6); burst(m.x + .5, m.y + .5, PALS[pal].ink, 8, 4);
+  shake(380, .12); voice('smoosh', wdx(m.x, P.x) / 10);
+  m.flatUntil = now + 30000; m.sated = now + 30000;
+  if (!krampus) m.off = true;
+  toast(krampus ? 'You smooshed a Krampus flat' : 'You smooshed the gloom flat. It will peel itself up eventually');
+}
+function unflatten(m) {   // it peels itself off the ground somewhere far away
+  m.flatUntil = 0;
+  for (let g = 0; g < 200; g++) { const x = P.x + Math.round((Math.random() - .5) * 60), y = P.y + Math.round((Math.random() - .5) * 44); if (!TY[typ[I(x, y)]]?.solid && dist(x, y, P.x, P.y) > 18) { m.x = m.fx = x; m.y = m.fy = y; m.from = [x, y]; break; } }
+  if (m.kind) m.off = mode === 3;
+  voice('notice', wdx(m.x, P.x) / 20);
+}
+function drawSplats(ox, oy, s, now) {
+  for (let k = splats.length - 1; k >= 0; k--) {
+    const sp = splats[k], u = (now - sp.t0) / 6000;
+    if (u >= 1) { splats.splice(k, 1); continue; }
+    const x = ox + (P.fx + wdx(sp.x, P.fx) + .5) * s, y = oy + (P.fy + wdy(sp.y, P.fy) + .5) * s, sq = Math.min(1, (now - sp.t0) / 120);
+    cx.globalAlpha = 1 - u * u;
+    cx.fillStyle = sp.k ? '#3a2418' : '#0a0807';
+    cx.beginPath(); cx.ellipse(x, y + s * .25, s * (.3 + .32 * sq), s * (.45 - .3 * sq), 0, 0, 6.283); cx.fill();
+    for (let q = 0; q < 5; q++) { const a = q * 1.26 + sp.x; cx.beginPath(); cx.arc(x + Math.cos(a) * s * .62 * sq, y + s * .25 + Math.sin(a) * s * .16 * sq, s * .07, 0, 6.283); cx.fill(); }
+    cx.strokeStyle = '#fbf6ee'; cx.lineWidth = Math.max(1, s * .05);   // x x
+    for (const sd of [-1, 1]) { const ex = x + sd * s * .17, ey = y + s * .2, r = s * .06; cx.beginPath(); cx.moveTo(ex - r, ey - r); cx.lineTo(ex + r, ey + r); cx.moveTo(ex + r, ey - r); cx.lineTo(ex - r, ey + r); cx.stroke(); }
+  }
+  cx.globalAlpha = 1;
+}
+
 // ================= cross-pollination: two singing patches that share a border can seed a hybrid between them
-const NOGRAFT = new Set([T.KNOT, T.MAW, T.DROP, T.SPROUT, T.GIFT, T.GRAFT, T.NIGHT]);
+const NOGRAFT = new Set([T.KNOT, T.MAW, T.DROP, T.SPROUT, T.GIFT, T.GRAFT, T.NIGHT, T.PILL]);
 const N8 = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 const hybrids = new Set();
 const graftName = (a, b) => TY[a].name + ' × ' + TY[b].name;
@@ -2088,7 +2252,7 @@ function pollinate(now) {
 
 // ================= the day: a slow clock. Dusk closes the blooms, night brings fireflies that lead to hidden nightblooms
 const DAY = 360000;   // six minutes, dawn to dawn: day .3–.7, dusk .7–.8, night .8–.2, dawn .2–.3
-const GLOWS = new Set([T.MOON, T.STAR, T.GEM, T.BUBBLE, T.NIGHT]);
+const GLOWS = new Set([T.MOON, T.STAR, T.GEM, T.BUBBLE, T.NIGHT, T.PILL]);
 let dayP = .32, dayName = '', dark = 0, blooms = 0, hideout = null, clockT = 0;
 const flies = [];
 const dayPh = () => dayP;
@@ -2278,7 +2442,7 @@ function setHoliday(on, quiet) {
   holiday = on;
   if (on) { palBeforeHoliday = pal === 5 ? 0 : pal; setPal(5, true); spawnKrampi(); nextEvent = Math.min(nextEvent, performance.now() + 12000); }
   else { setPal(palBeforeHoliday, true); krampi = []; }
-  A.bpm = mode === 2 ? 60 : holiday ? 84 : 72;
+  A.bpm = bpmNow();
   if (dly) dly.delayTime.setTargetAtTime(60 / A.bpm * .75, A.ctx.currentTime, .2);
   logoDirty = true;
   if (!quiet) {
@@ -2297,6 +2461,7 @@ function spawnKrampi() {
 function krampusTick(now) {
   if (!holiday) return;
   for (const k of krampi) {
+    if (k.flatUntil) { if (now > k.flatUntil) unflatten(k); else continue; }
     const kk = Math.min(1, (now - k.t0) / 320);
     k.fx = k.from[0] + (k.x - k.from[0]) * kk; k.fy = k.from[1] + (k.y - k.from[1]) * kk;
     if (now < k.next) continue;
@@ -2369,6 +2534,7 @@ function drawKrampi(ox, oy, s, time) {
   if (!holiday) return;
   const now = performance.now();
   for (const k of krampi) {
+    if (k.flatUntil > now) continue;
     const ex = P.fx + wdx(k.fx, P.fx), ey = P.fy + wdy(k.fy, P.fy);
     const x = ox + (ex + .5) * s, y = oy + (ey + .5) * s + Math.sin(time * 6 + k.ph) * s * .05, sc = s * 1.15;
     if (x < -s * 3 || y < -s * 3 || x > cw + s * 3 || y > ch + s * 3) continue;
@@ -2502,6 +2668,7 @@ function update(now, dt) {
         grow(t, tm.gold ? 0 : pick(TY[t].cols), x, y, tm.gold ? 10 : 8 + (Math.random() * 12 | 0));
       }
     }
+    if (typ[pillAt] !== T.PILL) { pillAt = typ.indexOf(T.PILL); if (pillAt < 0) spawnPill(Math.random, 16); }   // there is always a capsule somewhere
     const me = I(P.x, P.y);
     for (let i = 0; i < N; i++) if (typ[i] === T.BUBBLE && Math.random() < .03) {
       if (Math.random() < .08) { pop(i); continue; }
@@ -2528,6 +2695,7 @@ function update(now, dt) {
     if (d >= 0) tryMove(d);
   }
   for (const e of ents) {
+    if (e.flatUntil && now > e.flatUntil) unflatten(e);
     if (e.off) continue;
     entStep(e, now);
     const k = Math.min(1, (now - e.t0) / 300);
@@ -2564,6 +2732,7 @@ function update(now, dt) {
   dayTick(now, dt);
   pollinate(now);
   vigilTick(now, dt);
+  hazeTick(now, dt);
   krampusTick(now);
   if (artMode) autopilot(now);
   bars(now);
@@ -2616,10 +2785,10 @@ function setMode(n, quiet) {
   const prev = mode;
   mode = n;
   $('mode').querySelector('span').textContent = MODES[mode]; syncTools();
-  for (const g of ents) if (g.kind === 'evil') g.off = mode === 3;
+  for (const g of ents) if (g.kind === 'evil') g.off = mode === 3 || g.flatUntil > performance.now();
   if (mode === 3) { paintInv(); P.brush = true; brushPatch = null; }
   else if (prev === 3) { inv = []; sel = -1; P.brush = false; }
-  A.bpm = mode === 2 ? 60 : holiday ? 84 : 72;
+  A.bpm = bpmNow();
   if (dly) dly.delayTime.setTargetAtTime(60 / A.bpm * .75, A.ctx.currentTime, .2);
   questDone = false;
   if (mode === 4) startVigil(); else if (prev === 4) endVigil();
