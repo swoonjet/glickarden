@@ -103,7 +103,7 @@ body.vigil #hud #vrow{display:flex}
 #wake p{margin:.3em 0;opacity:.75}
 #wake p.go{opacity:1;font-weight:600;margin-top:14px}
 #wake p.hol{font-size:13px;opacity:.9;margin-top:14px;display:flex;align-items:center;gap:12px;text-align:left}
-#wake #holblk{height:44px;width:auto;margin:0;flex:none}
+#wake #holblk{height:40px;width:40px;margin:0;flex:none}
 #wake p.hol button{min-height:0;padding:3px 10px;border-radius:999px;font-size:13px;background:color-mix(in srgb,var(--ink) 12%,transparent);vertical-align:baseline}
 #peek{position:fixed;z-index:4;padding:7px 11px 8px;font-size:12px;line-height:1.35;max-width:220px;pointer-events:none;opacity:0;transition:opacity .18s;transform:translate(-50%,-100%)}
 #peek.on{opacity:1}#peek b{display:block;font-size:13px}#peek i{display:block;font-style:normal;opacity:.65;margin-top:2px}
@@ -2816,19 +2816,13 @@ function paintLogo(cnv, hCss, time) {
   m.fillText('glickarden', mark, by); m.globalAlpha = 1;
   m.drawImage(off, 0, 0, wCss, hCss);
 }
-// the start screen's holiday sample: a ribbon-wrapped stone, a snow-capped brick and a turning snowflake, in the holiday colours
+// the start screen's holiday sample: one turning snowflake in the holiday colours
 function paintHolBlock(cnv, time) {
-  const d = Math.min(2, devicePixelRatio || 1), hC = 44, s = 30, gap = 6, wC = s * 2 + gap + 34, m = cnv.getContext('2d'), cols = PALS[5].c.map(hexRgb), was = holiday;
-  if (cnv.width !== wC * d) { cnv.width = wC * d; cnv.height = hC * d; cnv.style.width = wC + 'px'; cnv.style.height = hC + 'px'; }
-  m.setTransform(d, 0, 0, d, 0, 0); m.clearRect(0, 0, wC, hC);
+  const d = Math.min(2, devicePixelRatio || 1), z = 40, m = cnv.getContext('2d'), was = holiday;
+  if (cnv.width !== z * d) { cnv.width = cnv.height = z * d; cnv.style.width = cnv.style.height = z + 'px'; }
+  m.setTransform(d, 0, 0, d, 0, 0); m.clearRect(0, 0, z, z);
   holiday = true;
-  try {
-    const y = hC - s - 2;
-    glyph(m, T.TILE, 0, y, s, cols[TY[T.TILE].cols[2]], 0, 1, 0, time, 0, true);
-    glyph(m, T.BRICK, s + gap, y, s, cols[TY[T.BRICK].cols[0]], 0, 1, 0, time, 0, true);
-    m.fillStyle = 'rgba(251,246,238,.95)'; m.beginPath(); m.roundRect(s + gap + s * .04, y - s * .02, s * .92, s * .17, s * .08); m.fill();
-    glyph(m, T.STAR, s * 2 + gap + 4, 2 + Math.sin(time * 1.5) * 2, 28, cols[0], 0, 1, .2, time, 0, true);
-  } finally { holiday = was; }
+  try { glyph(m, T.STAR, 2, 2, z - 4, hexRgb(PALS[5].c[0]), 0, 1, .2, time, 0, true); } finally { holiday = was; }
 }
 function logoTick(now) {
   if (!logoDirty && now - logoT < 140) return;
