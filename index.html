@@ -102,6 +102,11 @@ body.vigil #hud #vrow{display:flex}
 #wake canvas{height:64px;display:block;margin:0 auto 12px}
 #wake p{margin:.3em 0;opacity:.75}
 #wake p.go{opacity:1;font-weight:600;margin-top:14px}
+#wake p.hol{font-size:13px;opacity:.9;margin-top:12px}
+#wake p.hol button{min-height:0;padding:3px 10px;border-radius:999px;font-size:13px;background:color-mix(in srgb,var(--ink) 12%,transparent);vertical-align:baseline}
+#peek{position:fixed;z-index:4;padding:7px 11px 8px;font-size:12px;line-height:1.35;max-width:220px;pointer-events:none;opacity:0;transition:opacity .18s;transform:translate(-50%,-100%)}
+#peek.on{opacity:1}#peek b{display:block;font-size:13px}#peek i{display:block;font-style:normal;opacity:.65;margin-top:2px}
+#peek:after{content:'';position:absolute;left:50%;bottom:-5px;margin-left:-5px;border:5px solid transparent;border-bottom:0;border-top-color:color-mix(in srgb,var(--bg) 62%,transparent)}
 dialog{background:var(--bg);color:var(--ink);border:0;border-radius:16px;padding:16px;max-width:min(980px,calc(100% - 32px))}
 dialog::backdrop{background:rgba(0,0,0,.7)}
 dialog img{display:block;max-width:100%;height:auto;border-radius:8px}
@@ -175,8 +180,9 @@ body.art #artx{display:inline-flex}
 </div>
 <button class="float glass" id="artx">Leave art mode</button>
 <div class="float glass" id="toast"></div>
+<div class="glass" id="peek" role="status"></div>
 <div id="vcard"><div class="glass"><h2 id="vh"></h2><div id="vb"></div><div class="vbtns"><button id="vgo"></button><button id="vback">Back to Wander</button></div></div></div>
-<div id="wake"><div class="glass"><canvas id="wlogo" aria-hidden="true"></canvas><p>Walk into patches to wake them. Each one joins the score, and what you hear depends on where you stand.</p><p>Eat, push, pull, plant. Mind the gloom.</p><p class="go" id="go">Click or press any key</p></div></div>
+<div id="wake"><div class="glass"><canvas id="wlogo" aria-hidden="true"></canvas><p>Walk into patches to wake them. Each one joins the score, and what you hear depends on where you stand.</p><p>Eat, push, pull, plant. Mind the gloom.</p><p class="hol">It’s the season: tap the little creature in the logo any time for holiday mode, or <button id="holgo" type="button">start with snow</button></p><p class="go" id="go">Click or press any key</p></div></div>
 <dialog id="dlg">
   <img id="pimg" alt="Poster of the current garden">
   <div class="row"><p id="pcap"></p><button id="pclose">Close</button></div>
@@ -863,6 +869,7 @@ function voice(kind, pan = 0) {
     case 'thunder': { INST.sub(t + .2, F(0, -3), 1.4, pan); const o = out(t, 0, .5, .8, 0), lp = filt('lowpass', 400, 1), e = A.ctx.createGain(); env(e, t, .05, 2.5); e.connect(lp); lp.connect(o); noise(t, e, 2.6); lp.frequency.exponentialRampToValueAtTime(70, t + 2.4); break; }
     case 'whale': { const o = out(t, 0, .5, .9, .3), e = A.ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 1); e.gain.linearRampToValueAtTime(0, t + 4.5); e.connect(o); const q = osc('sine', F(0, -2), t, e, 4.6); q.frequency.linearRampToValueAtTime(F(4, -2), t + 1.6); q.frequency.linearRampToValueAtTime(F(2, -2), t + 3); q.frequency.linearRampToValueAtTime(F(-1, -2), t + 4.4); const v = A.ctx.createOscillator(), vg = A.ctx.createGain(); v.frequency.value = 5; vg.gain.value = 3; v.connect(vg); vg.connect(q.frequency); v.start(t); v.stop(t + 4.6); const e2 = A.ctx.createGain(); e2.gain.value = .3; e2.connect(e); const q2 = osc('triangle', F(0, -1), t, e2, 4.6); q2.frequency.linearRampToValueAtTime(F(4, -1), t + 1.6); q2.frequency.linearRampToValueAtTime(F(-1, -1), t + 4.4); break; }
     case 'tick': INST.wood(t, F(4, 1), .35, pan); break;
+    case 'peek': INST.glass(t, F(7, 1), .18, pan); break;
     case 'click': INST.clave(t, 0, .3, pan); INST.blip(t, F(7, 1), .22, pan); break;
     case 'nope': INST.blip(t, F(2, 0), .5, pan); INST.blip(t + .09, F(0, 0), .45, pan); break;
     case 'step': { const o = out(t, pan, .06, .06, 0), lp = filt('lowpass', 700 + Math.random() * 500, 1), e = A.ctx.createGain(); env(e, t, .002, .05); e.connect(lp); lp.connect(o); noise(t, e, .07); break; }
@@ -1643,14 +1650,13 @@ function animXf(t, i, x, y, time, s) {
     case T.MOON: cx.rotate(Math.sin(time) * .5); break;
   }
 }
-// a block sitting on another, with the squashed pile under it
+// a block sitting on another is drawn as one hybrid of the two (see drawGraft); a solid pip per extra block squashed under it
+const stacked = i => topT[i] && typ[i] !== T.GRAFT && topT[i] !== T.GRAFT;
 function drawTop(i, X, Y, s, time, a) {
-  const n = stk[i], lift = s * (.2 + n * .08), t = topT[i], lily = t === T.PETAL && typ[i] === T.WAVE, c = rgb[topC[i]];
-  cx.globalAlpha = a;
-  cx.fillStyle = 'rgba(0,0,0,.35)'; cx.fillRect(X + s * .14, Y + s * .1, s * .84, s * .84);
-  for (let q = n; q >= 1; q--) { const o = s * .08 * q; cx.fillStyle = shade(c, 0, .22 + .12 * q); cx.fillRect(X + s * .08 - o * .4, Y + s * .08 - o, s * .84, s * .84); }
-  const bx = lily ? Math.sin(time * 1.8 + i) * s * .1 : 0, by = lily ? Math.cos(time * 1.3 + i) * s * .06 : 0;
-  glyph(cx, t, X - lift * .4 + bx, Y - lift + by, s, c, topR[i], .92, fl[i], time, i + 7, true);
+  if (!stacked(i)) { glyph(cx, topT[i], X, Y, s, rgb[topC[i]], topR[i], .92, fl[i], time, i + 7, true); return; }
+  const n = stk[i], r = s * .065;
+  cx.globalAlpha = a; cx.fillStyle = PALS[pal].ink;
+  for (let q = 0; q < n; q++) { cx.beginPath(); cx.arc(X + s * .84 - q * r * 2.6, Y + s * .16, r, 0, 6.283); cx.fill(); }
 }
 function drawShove(c, px, py, s, time, o) {
   const Pl = PALS[pal], dir = o.dir, step = o.step || 0;
@@ -1795,6 +1801,7 @@ function draw(now) {
       cx.translate(-X - s / 2, -Y - s / 2);
     }
     if (egg) glyph(cx, T.HALF, X, Y, s, rgb[col[i]], (x + y + Math.floor(time * 4)) % 4, k, f, time, i, true);
+    else if (stacked(i)) drawGraft(cx, t, topT[i], rgb[col[i]], rgb[topC[i]], X, Y, s, k, Math.max(ff, fl[i]), time, i, alive);
     else if (t === T.GRAFT && gA[i]) {
       // a living hybrid slowly trades colour across its seam
       const m = alive ? .3 * (1 + Math.sin(time * .55 + i * .37)) : 0, ca = rgb[col[i]], cb = rgb[gC[i]];
@@ -2206,7 +2213,7 @@ function swallowPill(i) {
 // the haze pad: five held voices that glide to new chord tones as you move. The patch you stand on picks the root and the
 // voicing (blocks are open and quartal, round things add the ninth, lines are suspended, water is the sixth), interactions
 // turn the chord over to its next inversion and open the filter for a moment
-const HPAD_QUIET = new Set(['step', 'float', 'twinkle', 'tick', 'zoom', 'hazeIn', 'hazeOut', 'croak']);
+const HPAD_QUIET = new Set(['step', 'float', 'twinkle', 'tick', 'zoom', 'peek', 'hazeIn', 'hazeOut', 'croak']);
 const HVOX = [[0, 4, 6, 8, 11], [0, 3, 4, 7, 9], [0, 2, 4, 6, 8], [0, 3, 4, 7, 10], [0, 4, 6, 9, 11]];   // ground, block, round, line, water
 let hpad = null;
 function hpadStart(t) {
@@ -2932,6 +2939,7 @@ function update(now, dt) {
   krampusTick(now);
   if (artMode) autopilot(now);
   bars(now);
+  peekTick();
   logoTick(now);
 }
 function bars(now) {
@@ -3034,6 +3042,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { const d = KEYD[e.key]; if (d !== undefined) held = held.filter(x => x !== d); });
 addEventListener('blur', () => { held = []; });
 $('wake').addEventListener('click', wake);
+$('holgo').addEventListener('click', e => { e.stopPropagation(); wake(); setHoliday(true); });
 cv.addEventListener('pointerdown', e => {
   wake();
   if ($('help').classList.contains('on')) toggleHelp();
@@ -3042,6 +3051,39 @@ cv.addEventListener('pointerdown', e => {
   if (x === P.x && y === P.y) { tend(); return; }
   tapT = [x, y];
 });
+// hovering over a character shows who it is and what it does
+let hov = null, peekKey = '';
+cv.addEventListener('pointermove', e => { hov = e.pointerType === 'mouse' ? [e.clientX, e.clientY] : null; });
+cv.addEventListener('pointerleave', () => { hov = null; });
+function peekInfo() {
+  const now = performance.now(), secs = t => Math.max(1, Math.ceil((t - now) / 1000)) + ' s';
+  const who = [];
+  if (!P.hidden) who.push({x: P.fx, y: P.fy, key: 'me' + P.kind, lift: P.kind === 2 ? .8 : .6, name: ['You, as Sprout', 'You, as Shove', 'You, as Drift'][P.kind],
+    say: ['Eats, plants, pushes and pulls. Walk into patches to wake them.', 'Shoves whole rows at once and stomps. Push a block into the gloom against a wall to smoosh it.', 'Floats over everything and wakes whatever it passes.'][P.kind],
+    state: hazeOn ? 'In the haze for ' + secs(hazeUntil) : sleeping ? 'Asleep' : P.kind === 0 ? 'Belly ' + belly + ' of 12' : ''});
+  for (const e of ents) {
+    const flat = e.flatUntil > now;
+    if (e.off && !flat) continue;
+    if (e.kind === 'good') who.push({x: e.fx, y: e.fy, key: 'lumen', name: 'Lumen', say: 'A friendly light. Bump into it for a snack, a cutting and a relit lantern.', state: now < e.cd ? 'Resting for ' + secs(e.cd) : 'Ready to help'});
+    else if (e.kind === 'neutral') who.push({x: e.fx, y: e.fy, key: 'hermit', name: 'The hermit', say: 'A grumpy snail that trades. Bring it a cutting and it swaps it for another.', state: now < e.cd ? 'Thinking for ' + secs(e.cd) : 'Open for trade'});
+    else who.push({x: e.fx, y: e.fy, key: 'gloom', name: 'The gloom', say: 'Hushes awake patches and empties your pockets. Smoosh it with a block against a wall.', state: flat ? 'Flattened. Peels up in ' + secs(e.flatUntil) : now < e.fear ? 'Scared off' : now < e.sated ? 'Full, for now' : 'Hungry'});
+  }
+  if (holiday) for (const k of krampi) who.push({x: k.fx, y: k.fy, key: 'krampus', name: 'A Krampus', say: 'Blocks the way and rattles its chains. Ring a bell at it, or smoosh it.', state: k.flatUntil > now ? 'Flattened. Peels up in ' + secs(k.flatUntil) : ''});
+  return who;
+}
+function peekTick() {
+  const el = $('peek');
+  let hit = null;
+  if (hov && $('wake').style.display === 'none') {
+    const s = cellPx, mx = (hov[0] - cw / 2) / s + viewX, my = (hov[1] - ch / 2) / s + viewY;
+    for (const w of peekInfo()) { const x = P.fx + wdx(w.x, P.fx) + .5, y = P.fy + wdy(w.y, P.fy) + .5; if (Math.abs(mx - x) < .6 && Math.abs(my - y) < .6) { hit = w; w.sx = (x - viewX) * s + cw / 2; w.sy = (y - (w.lift || .55) - viewY) * s + ch / 2; break; } }
+  }
+  if (!hit) { if (peekKey) { peekKey = ''; el.classList.remove('on'); } return; }
+  if (hit.key !== peekKey) { peekKey = hit.key; voice('peek'); el.classList.add('on'); }
+  const html = '<b>' + hit.name + '</b>' + hit.say + (hit.state ? '<i>' + hit.state + '</i>' : '');
+  if (el.innerHTML !== html) el.innerHTML = html;
+  el.style.left = Math.max(120, Math.min(cw - 120, hit.sx)) + 'px'; el.style.top = Math.max(60, hit.sy) + 'px';
+}
 let zoomT = 0;
 function zoomCue() { const now = performance.now(); if (now - zoomT > 90) { zoomT = now; voice('zoom'); } }
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = Math.max(.45, Math.min(2, cam.zoom * (e.deltaY > 0 ? 1 / 1.08 : 1.08))); zoomCue(); }, {passive: false});
