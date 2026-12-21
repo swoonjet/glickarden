@@ -102,7 +102,8 @@ body.vigil #hud #vrow{display:flex}
 #wake canvas{height:64px;display:block;margin:0 auto 12px}
 #wake p{margin:.3em 0;opacity:.75}
 #wake p.go{opacity:1;font-weight:600;margin-top:14px}
-#wake p.hol{font-size:13px;opacity:.9;margin-top:12px}
+#wake p.hol{font-size:13px;opacity:.9;margin-top:14px;display:flex;align-items:center;gap:12px;text-align:left}
+#wake #holblk{height:44px;width:auto;margin:0;flex:none}
 #wake p.hol button{min-height:0;padding:3px 10px;border-radius:999px;font-size:13px;background:color-mix(in srgb,var(--ink) 12%,transparent);vertical-align:baseline}
 #peek{position:fixed;z-index:4;padding:7px 11px 8px;font-size:12px;line-height:1.35;max-width:220px;pointer-events:none;opacity:0;transition:opacity .18s;transform:translate(-50%,-100%)}
 #peek.on{opacity:1}#peek b{display:block;font-size:13px}#peek i{display:block;font-style:normal;opacity:.65;margin-top:2px}
@@ -182,7 +183,7 @@ body.art #artx{display:inline-flex}
 <div class="float glass" id="toast"></div>
 <div class="glass" id="peek" role="status"></div>
 <div id="vcard"><div class="glass"><h2 id="vh"></h2><div id="vb"></div><div class="vbtns"><button id="vgo"></button><button id="vback">Back to Wander</button></div></div></div>
-<div id="wake"><div class="glass"><canvas id="wlogo" aria-hidden="true"></canvas><p>Walk into patches to wake them. Each one joins the score, and what you hear depends on where you stand.</p><p>Eat, push, pull, plant. Mind the gloom.</p><p class="hol">It’s the season: tap the little creature in the logo any time for holiday mode, or <button id="holgo" type="button">start with snow</button></p><p class="go" id="go">Click or press any key</p></div></div>
+<div id="wake"><div class="glass"><canvas id="wlogo" aria-hidden="true"></canvas><p>Walk into patches to wake them. Each one joins the score, and what you hear depends on where you stand.</p><p>Eat, push, pull, plant. Mind the gloom.</p><p class="hol"><canvas id="holblk" aria-hidden="true"></canvas><span>It’s the season: tap the little creature in the logo any time for holiday mode, or <button id="holgo" type="button">start with snow</button></span></p><p class="go" id="go">Click or press any key</p></div></div>
 <dialog id="dlg">
   <img id="pimg" alt="Poster of the current garden">
   <div class="row"><p id="pcap"></p><button id="pclose">Close</button></div>
@@ -1297,6 +1298,8 @@ function entStep(e, now) {
   let dx = (Math.random() - .5) * 8, dy = (Math.random() - .5) * 8;
   if (dP > 9) e.chasing = false;
   if (e.kind === 'good') { if (dP < 12 && dP > 1.5) { dx = pdx; dy = pdy; } }
+  const mate = e.kind !== 'evil' && !duet && now > duetCd ? ents.find(o => !o.off && o.kind === (e.kind === 'good' ? 'neutral' : 'good')) : null;
+  if (mate && dP < 14 && dist(mate.x, mate.y, P.x, P.y) < 14) { dx = wdx(mate.x, e.x); dy = wdy(mate.y, e.y); }   // drawn to each other, for a duet
   else if (e.kind === 'evil') {
     if (starlit() && dP < 6 && now > e.fear) { e.fear = now + 5000; voice('flee', -pdx / 10); }
     if (now < e.fear) { dx = -pdx; dy = -pdy; }
@@ -1309,6 +1312,7 @@ function entStep(e, now) {
   }
   const order = Math.abs(dx) > Math.abs(dy) ? [[Math.sign(dx), 0], [0, Math.sign(dy) || 1]] : [[0, Math.sign(dy)], [Math.sign(dx) || 1, 0]];
   if (Math.random() < .2) order.reverse();
+  if (mate) order.push([-order[1][0], -order[1][1]], [-order[0][0], -order[0][1]]);   // stuck behind a block, try round it
   for (const [mx, my] of order) {
     const nx = e.x + mx, ny = e.y + my, i = I(nx, ny);
     if ((mx || my) && !TY[typ[i]]?.solid && !topT[i] && typ[i] !== T.MAW && !(e.kind === 'evil' && P.kind === 1 && I(P.x, P.y) === i) && !(e.kind === 'evil' && V.on && warded(nx, ny) && !warded(e.x, e.y))) {
@@ -2262,7 +2266,7 @@ function hazeTick(now, dt) {
 //  frog chorus: stand still in a pool for a few seconds and the frogs come up to sing
 //  duet: when the lumen and the hermit bump into each other, they stop and sing together
 let turns = [], trail = [], whirlCd = 0, fairyCd = 0, spinUntil = 0;
-let dream = null, bubbles = [], stillT = 0, frogs = [], frogUntil = 0, frogCd = 0, frogT = 0, frogN = 0, duet = null, duetCd = 0, hearts = [];
+let dream = null, bubbles = [], stillT = 0, frogs = [], frogUntil = 0, frogCd = 0, frogT = 0, frogN = 0, duet = null, duetCd = performance.now() + 40000, hearts = [];
 function surpriseStep(d) {
   const now = performance.now();
   turns.push(d); if (turns.length > 8) turns.shift();
@@ -2331,8 +2335,8 @@ function surpriseTick(now, dt) {
   }
   // the duet
   const lu = ents.find(e => e.kind === 'good' && !e.off), he = ents.find(e => e.kind === 'neutral' && !e.off);
-  if (!duet && lu && he && now > duetCd && Math.abs(wdx(lu.x, he.x)) + Math.abs(wdy(lu.y, he.y)) <= 1) {
-    duet = {t0: now, lu, he, next: now}; duetCd = now + 150000; lu.next = he.next = now + 5600;
+  if (!duet && lu && he && now > duetCd && Math.abs(wdx(lu.x, he.x)) + Math.abs(wdy(lu.y, he.y)) <= 2) {
+    duet = {t0: now, lu, he, next: now}; duetCd = now + 120000; lu.next = he.next = now + 5600;
     voice('duet', wdx(lu.x, P.x) / 12);
     if (dist(lu.x, lu.y, P.x, P.y) < 16) toast('The lumen and the hermit met. They are singing together');
   }
@@ -2812,6 +2816,20 @@ function paintLogo(cnv, hCss, time) {
   m.fillText('glickarden', mark, by); m.globalAlpha = 1;
   m.drawImage(off, 0, 0, wCss, hCss);
 }
+// the start screen's holiday sample: a ribbon-wrapped stone, a snow-capped brick and a turning snowflake, in the holiday colours
+function paintHolBlock(cnv, time) {
+  const d = Math.min(2, devicePixelRatio || 1), hC = 44, s = 30, gap = 6, wC = s * 2 + gap + 34, m = cnv.getContext('2d'), cols = PALS[5].c.map(hexRgb), was = holiday;
+  if (cnv.width !== wC * d) { cnv.width = wC * d; cnv.height = hC * d; cnv.style.width = wC + 'px'; cnv.style.height = hC + 'px'; }
+  m.setTransform(d, 0, 0, d, 0, 0); m.clearRect(0, 0, wC, hC);
+  holiday = true;
+  try {
+    const y = hC - s - 2;
+    glyph(m, T.TILE, 0, y, s, cols[TY[T.TILE].cols[2]], 0, 1, 0, time, 0, true);
+    glyph(m, T.BRICK, s + gap, y, s, cols[TY[T.BRICK].cols[0]], 0, 1, 0, time, 0, true);
+    m.fillStyle = 'rgba(251,246,238,.95)'; m.beginPath(); m.roundRect(s + gap + s * .04, y - s * .02, s * .92, s * .17, s * .08); m.fill();
+    glyph(m, T.STAR, s * 2 + gap + 4, 2 + Math.sin(time * 1.5) * 2, 28, cols[0], 0, 1, .2, time, 0, true);
+  } finally { holiday = was; }
+}
 function logoTick(now) {
   if (!logoDirty && now - logoT < 140) return;
   logoT = now; logoDirty = false;
@@ -2822,6 +2840,7 @@ function logoTick(now) {
     c.font = '78px "Culvert Wide"';
     const perH = 1.15 + (fontReady ? c.measureText('GLICKARDEN').width / 100 : 4.84);
     paintLogo(w, Math.min(64, Math.floor(room / perH)), now / 1000);
+    paintHolBlock($('holblk'), now / 1000);
   }
 }
 
